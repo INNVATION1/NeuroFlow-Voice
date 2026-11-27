@@ -1,0 +1,198 @@
+# NeuroFlow-Voice：多头因果神经编码 × 被试无关 `SAPPI` × 真人多说话人 `1-Step MeanFlow` 实时脑机语音合成系统
+
+![Python 3.10+](https://img.shields.io/badge/Python-3.10%20--%203.12-3776AB?logo=python&logoColor=white)
+![Architecture: SAPPI + 1-Step MeanFlow](https://img.shields.io/badge/GenAI-1--Step%20MeanFlow%20(Vocos%20%2B%20Mimi)-8A2BE2)
+![Causality: 0.0ms Lookahead](https://img.shields.io/badge/Streaming-Zero%20Future%20Leakage%20(%3C39ms%20S1)-success)
+
+本项目是独立自完备的实时流式脑机语音合成基础架构工程，配套完整技术白皮书：
+* 📐 架构与数学设计说明书：[00_Architecture_Spec.md](./00_Architecture_Spec.md)
+* 📊 第一代（`v1 · F0–F3`）双套件基线与 35 WPM 物理边界白皮书：[01_NeuroFlow_Evaluation_Report.md](./01_NeuroFlow_Evaluation_Report.md)
+* 🚀 第二代（`v2 · Option A · F4–F6`）真人 40 说话人声学底座 × 45-Session 纵向预训练白皮书：[02_Longitudinal_And_AudioPrior_Report.md](./02_Longitudinal_And_AudioPrior_Report.md)
+* 🏆 第三代（`v3 · Route 1 + Phase 3`）高可懂度因果韵律-词束桥接 × 11 被试 3D 空间核跨脑基座白皮书：[03_CrossSubject_And_HighIntelligibility_Report.md](./03_CrossSubject_And_HighIntelligibility_Report.md)
+
+> 🔗 **系列开源仓库矩阵导航（Ecosystem Cross-Links）**：
+> * 📚 **全栈理论与实验母仓**：[BCI-Research（面向 EE + SWE 的 12 周脑机接口从零入门课程库）](https://github.com/INNVATION1/BCI-Research)（本项目亦以 `git subtree` 方式同步维护于母仓 `Project_NeuroFlow_Voice/` 子目录）
+> * 🚀 **当前独立镜像仓**：[NeuroFlow-Voice](https://github.com/INNVATION1/NeuroFlow-Voice)（`45D SAPPI` × 真人多说话人 `1-Step MeanFlow` × 纵向与 11 被试 3D 跨脑基座）
+> * 🎙️ **姊妹声道物理合成仓**：[NeuroChimera-Stream](https://github.com/INNVATION1/NeuroChimera-Stream)（双流解码 × `CHIMERA` Rust/Wasm 2D 物理声道 FDTD 空气动力学实时发声）
+
+系统在**严格零未来前瞻（`0.0` Future Leakage）**与**批处理 / 逐帧流式位级等价（`max_diff < 1e-5`）**约束下，构建了四层全解耦的实时脑机语音生成体系：
+
+1. **可插拔空间读入层（[readin_adapters.py](./src/neuroflow/frontend/readin_adapters.py)）**：支持单被试跨月校准 `SessionAffineReadIn`、非线性低秩残差校准 `LoRAResidualSessionReadIn`，以及异构通道 + 3D 脑区立体定向坐标热插拔 `PerceiverCoordReadIn`；
+2. **纵向/跨被试自监督因果主干（[multimodal_tfm.py](./src/neuroflow/frontend/multimodal_tfm.py)）**：6 层 `d_model=384` RoPE 环形 `KV-Cache` 滑窗 Transformer，支持无监督 `Masked Neural Span SSL` 与多任务声学/音素联合训练；
+3. **45D `SAPPI` 双时钟标准瓶颈接口（[interface.py](./src/neuroflow/sappi/interface.py)）**：一套声学底座同时服务 **`Mode S1`（`38.16 ms` `pylsl` 帧同步听觉反馈轨）** 与 **`Mode S2`（`~150 ms` 词边界自然语速高可懂度轨，支持因果平滑韵律预测器 [prosody_predictor.py](./src/neuroflow/sappi/prosody_predictor.py) 与流式发音前缀树词级 LM [beam_lm_decoder.py](./src/neuroflow/sappi/beam_lm_decoder.py)）**；
+4. **真人多说话人双空间 `1-Step MeanFlow` 声学先验底座（[causal_flow.py](./src/neuroflow/flow/causal_flow.py)）**：在 `LibriTTS-R` `25.00 小时` 40 位真实男女说话人语料上预训练并永久冻结，同时支持 **Space A（`ONNX StreamingVocos` `100-bin` 梅尔流形，`50 Hz`）** 与 **Space B（`Kyutai Mimi` `64D` 正交白化流形，`12.5 Hz`）** 及真人男女音色零重训实时热切换。
+
+---
+
+## 一、环境准备与硬件兼容性（Prerequisites）
+
+* **计算设备自动适配**：所有训练脚本均自动检测 **Apple Silicon (`mps`) $\to$ NVIDIA GPU (`cuda`) $\to$ `cpu`**，无需手动改代码；流式合成与延迟评测默认在单核 CPU + ONNX Runtime 上运行即可跑进 `< 39 ms` 实时线。
+* **系统级依赖（仅 `pylsl` 闭环测试需要 `liblsl`）**：
+  * **macOS**: `brew install labstreaminglayer/tap/lsl`
+  * **Linux / Conda**: `conda install -c conda-forge liblsl`（或从 [liblsl Releases](https://github.com/sccn/liblsl/releases) 安装对应 `.deb`）
+* **外置硬盘与国内网络加速（可选但超实用）**：
+  ```bash
+  # 可选 1：将所有数据集、预训练权重和输出音频重定向到大容量外置 SSD（保持代码仓仅数 MB）
+  export NEUROFLOW_STORAGE_ROOT="/Volumes/ExternalSSD/neuroflow_assets"   # Linux 可填 $HOME/ssd/neuroflow_assets
+
+  # 可选 2：国内网络加速 HuggingFace 声码器与数据集拉取
+  export HF_ENDPOINT="https://hf-mirror.com"
+  ```
+
+---
+
+## 二、三档渐进式爽跑指南（Choose Your Track）
+
+### ⚡ Track A：1 分钟零数据极速自检（无需下载任何数据集、无需 GPU）
+
+克隆仓库后，**不用下任何大文件**即可一键验证包安装、严格因果性（`0.0` 未来泄露）、批处理/单步流式等价性、有界 `1-Step MeanFlow` 与 3D `PerceiverCoordReadIn`：
+
+```bash
+# 若独立克隆镜像仓：git clone https://github.com/INNVATION1/NeuroFlow-Voice.git && cd NeuroFlow-Voice
+# 若从母仓 BCI-Research 进入：cd Project_NeuroFlow_Voice
+
+# 方式 1：使用 uv（极速推荐，约 15 秒装完）
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python -e ".[dev]"
+
+# 方式 2：若未安装 uv，使用标准 venv + pip 完全等价：
+# python3 -m venv .venv
+# .venv/bin/pip install --upgrade pip
+# .venv/bin/pip install -e ".[dev]"
+
+# 运行代码风格检查、mypy --strict 严格类型检查与全套单元测试
+.venv/bin/ruff check src tests scripts
+.venv/bin/mypy --config-file pyproject.toml src tests scripts
+.venv/bin/pytest -v tests
+```
+
+---
+
+### 🚀 Track B（主推）：全解耦基础模型流水线一键复现（`Phase 1` $\to$ `Phase 2` $\to$ `v3`）
+
+所有数据拉取脚本均为**100% 公开免登录直连下载**，内置**HTTP 断点续传、SHA256/CRC32 校验与 `.npy` 零拷贝内存映射缓存（OOM-free）**——中途随时 Ctrl+C 中断，下次重跑自动秒级跳过已完成阶段！
+
+| 步骤与脚本 | 作用说明 | 下载/磁盘占用 | 典型首次运行耗时 (MPS / GPU) |
+| :--- | :--- | :---: | :---: |
+| `download_pretrained_codecs.py` | 缓存 `Vocos 24kHz`、`Kyutai Mimi` 声码器与 `Wav2Vec2` 评估器 | ~1.2 GB | ~1–2 分钟 |
+| `download_libritts_r_subset.py` | 拉取 `LibriTTS-R` 25h（40 位平衡男女说话人）录音室语音 | ~3.6 GB | ~3–6 分钟 |
+| `download_b2t25_longitudinal.py` | 拉取 `Brain-to-Text '25` (`T15`) 全量 45 个临床纵向 Session | ~9.5 GB | ~5–12 分钟 |
+| `download_dutch_10subjects.py` | *(Phase 3 需要)* 并行 Range 拉取全部 10 位人类 `3D-sEEG` 被试 | ~4.5 GB | ~3–6 分钟 |
+
+#### 1. 拉取声码器与公开数据集
+
+```bash
+# 1) 缓存本地预训练声码器 (Space A Vocos, Space B Mimi) 与 Wav2Vec2 独立评估模型
+.venv/bin/python scripts/download_pretrained_codecs.py
+
+# 2) 拉取 Phase 1 真人多说话人语料 (LibriTTS-R 25h) 与 Phase 2 纵向脑机语料 (B2T25 45 Sessions)
+.venv/bin/python scripts/download_libritts_r_subset.py
+.venv/bin/python scripts/download_b2t25_longitudinal.py
+```
+
+#### 2. 运行训练与端到端闭环评测（均自动落盘缓存，后续阶段零返工复用）
+
+```bash
+# [Phase 1] 训练并冻结 40 说话人 Space A/B 1-Step MeanFlow 真人声学先验底座
+# (💡 若只想 3 分钟极速冒烟跑通全流程，可加参数：--l1-steps-a 200 --cfm-steps-a 300 --mf-steps-a 200 --l1-steps-b 200 --cfm-steps-b 300 --mf-steps-b 200 --eval-utts 8)
+.venv/bin/python scripts/run_phase1_audio_prior.py
+
+# [Phase 2] 40-Session 纵向 SSL 预训练 + 5 个未来漂移月 5 分钟校准 + S1/S2 双时钟发声
+# (💡 极速冒烟可加参数：--ssl-steps 150 --sup-steps 300 --skip-no-ssl-ablation --eval-trials 8)
+.venv/bin/python scripts/run_phase2_longitudinal_and_bridge.py
+
+# [v3 · 路线 1] 零重训主干升级：因果平滑韵律预测器 + 流式发音前缀树词级 LM + LoRA 非线性慢漂移校准
+.venv/bin/python scripts/run_route1_high_intelligibility.py
+
+# [v3 · 路线 2 / Phase 3] 下载 10 位 3D-sEEG 被试 + 训练 PerceiverCoordReadIn 跨被试/跨模态基础模型与零样本/少样本迁移
+.venv/bin/python scripts/download_dutch_10subjects.py
+.venv/bin/python scripts/run_phase3_cross_subject.py
+```
+
+---
+
+### 🎧 Track C：打开浏览器交互式盲听评测台（HTML Showcase）与可选 `v1` 基线
+
+运行完实验后，一键生成交互式盲听网页并在本地浏览器丝滑试听真人原声、`L1`、`OT-CFM` 与 `1-Step MeanFlow`（女声 / 男声切换）的对比效果：
+
+```bash
+# 1. 生成交互式盲听汇总页 (写入 outputs/showcase_index.html)
+.venv/bin/python scripts/build_interactive_showcase_html.py
+
+# 2. 启动零依赖本地静态服务，随后在浏览器打开 http://localhost:8080/showcase_index.html
+python3 -m http.server 8080 -d outputs
+```
+
+<details>
+<summary>📌 <b>（可选）复现早期单被试联合训练基线（v1 · Suites 1 & 2）</b></summary>
+
+`v1` 基线脚本 `scripts/run_neuroflow_experiments.py` 额外使用轻量 `Piper` 合成器构造单被试替代声学目标，并读取 `Dutch-iBIDS sub-03`：
+
+```bash
+# 1. 确保 Dutch sEEG 数据与轻量 Piper 语音包已就绪（自带独立拉取脚本，零外部仓库依赖）
+.venv/bin/python scripts/download_dutch_10subjects.py
+.venv/bin/python scripts/download_piper_voice.py
+
+# 2. 运行 v1 双套件实验（自动选择 MPS / CUDA / CPU）
+.venv/bin/python scripts/run_neuroflow_experiments.py
+```
+
+</details>
+
+---
+
+## 三、项目目录结构说明（Repository Layout）
+
+所有数据集、权重与音频输出均存放在 `.gitignore` 忽略目录中（支持 `NEUROFLOW_STORAGE_ROOT` 重定向）：
+
+```text
+NeuroFlow-Voice/                             # (母仓内对应 Project_NeuroFlow_Voice/)
+├── .github/workflows/ci.yml                 # 独立仓 GitHub Actions 自动化单测与静态检查
+├── .gitignore / LICENSE                     # 独立仓大体积资产隔离规则与开源协议
+├── 00_Architecture_Spec.md                  # 系统架构与数学设计说明书
+├── 01_NeuroFlow_Evaluation_Report.md        # v1 (F0–F3) 双套件评估与 35 WPM 物理边界白皮书
+├── 02_Longitudinal_And_AudioPrior_Report.md # v2 (F4–F6) 真人声学先验 × 45-Session 纵向预训练白皮书
+├── 03_CrossSubject_And_HighIntelligibility_Report.md # v3 高可懂度桥接 × 11 被试 3D Perceiver 跨脑基座白皮书
+├── pyproject.toml                           # 包依赖、ruff 与 mypy --strict 静态检查配置
+├── src/neuroflow/                           # 核心 Python 包源码
+│   ├── dsp/                                 # 因果半高斯平滑、sEEG 多子带滤波与零泄露归一化
+│   ├── vocoder/                             # Space A (ONNX Streaming Vocos) & Space B (Kyutai Mimi 64D)
+│   ├── alignment/                           # Dutch sEEG 真实人声库与 B2T25 呼吸短语因果对齐库
+│   ├── sappi/                               # 45D SAPPI 双时钟接口、因果韵律预测器与流式前缀树词级 LM
+│   ├── acoustic_prior/                      # LibriTTS-R 20ms MAP 对齐与 40 说话人 MeanFlow 预训练
+│   ├── frontend/                            # NeuralReadInAdapter (Affine/Perceiver) + 6 层因果 Transformer
+│   ├── longitudinal/                        # T15 45-Session 零拷贝分片存储、线性/LoRA 非线性跨月校准
+│   ├── cross_subject/                       # 10 被试 3D-sEEG + T15 跨模态存储与 Perceiver 基础模型训练
+│   ├── flow/                                # 有界端点参数化 L1 / Frame-Causal OT-CFM / 1-Step MeanFlow
+│   ├── runtime/                             # v1 流式引擎与 DualClockSAPPIRuntime + pylsl 闭环收发
+│   └── eval/                                # Kubichek MCD、高频调制锐度 (HF Flux)、Wav2Vec2 ASR 与 PER/WER
+├── scripts/                                 # 免登录数据拉取、Phase 1–3 / Route 1 训练评测与 HTML 生成脚本
+├── tests/                                   # 严格因果零泄露、批/流式等价性与适配器单元测试
+├── data/                                    # [Git Ignored] 原始语料与 .npy 零拷贝内存映射缓存
+├── models/                                  # [Git Ignored] 预训练声码器权重与各阶段模型检查点 (.pt)
+└── outputs/                                 # [Git Ignored] 评测汇总 JSON、合成对比 .wav 与 showcase_index.html
+```
+
+---
+
+## 四、核心实测指标里程碑速览
+
+* **Phase 1 真人多说话人 `1-Step MeanFlow` 声学底座（`LibriTTS-R` 40 位说话人盲测）**：`Space A` 一步生成实现 **`MCD_oracle = 2.97 dB`**、**`MCD_human = 3.66 dB`**（`< 3.8 dB`），流网络单核 CPU 推理仅 **`3.39 ms`**，优选真人女声（`spk#4446`, `182.9 Hz`）/ 男声（`spk#8297`, `111.6 Hz`）验证集 **`Wav2Vec2 WER = 5.56% / 6.75%`**，全面优于 2 步 / 4 步 `OT-CFM`；
+* **Phase 2 纵向神经解码标度律（`T15` 零语言模型原始 `PER`）**：相同 6-Session 未见盲测子集上实现 **`18.72%`（v1 6-Session） $\to$ `16.03%`（v2 40-Session 无 SSL） $\to$ `14.04%`（v2 40-Session + Longitudinal SSL）** 三级阶跃下降；全量 40-Session（`728` 句，横跨 16 个月）零 LM 原始 `PER` 由 `23.51%` 降至 **`19.62%`**；
+* **5 个未来慢性漂移月份（相隔 5.5–8.5 个月）极速校准**：冻结 `>99%` 主干参数、仅用 **50 句（`~5 分钟`）** 校准读入层，5 个未来月份平均 `PER` 由从零训练基线的 `79.74%` 降至 **`41.68%`**（线性基线），叠加 `v3` `LoRAResidualSessionReadIn` + 因果熵最小化 `TTA` 与升级桥接后，5 个未来月份平均合成语音 `WER` 由 `101.43%` 直降至 **`78.62%`**（相隔 8.5 个月的 `2025.04.13` 达 **`38.66%` PER / `61.56%` 语音 WER**，`2025.01.12` 达 **`30.10%` PER / `68.29%` 语音 WER**）；
+* **`v3` 零重训高可懂度桥接（Route 1）**：在不修改任何 Phase 1/2 主干权重的前提下，`CausalSAPPIProsodyPredictor` 将音素时长误差由 `40.67 ms` 压至 **`24.79 ms`**，`StreamingCTCPrefixBeamDecoder + CausalWordLM` 将全量 `728` 条未见测试句流式 `Text WER` 从 `55.16%` 腰斩至 **`26.11%`**（单步仅 **`0.081 ms`**），48 句端到端真人语音 **`Wav2Vec2 WER` 由 `81.22%` 直降 `35.41` 个百分点至 `45.81%`**（男声热切换 **`49.73%`**，多句达到 **`0.0%` WER**）；
+* **`v3` 跨 11 被试 3D 空间核基座与零/少样本新大脑迁移（Phase 3）**：满秩三维皮层空间核 `PerceiverCoordReadIn` 在完全未见新人类大脑 `sub-03` 上实现 **0 样本纯 3D 坐标直推 `VAD AUROC = 0.755`（全段 `MCD = 1.65 dB`）**，仅微调 `<0.25%` 参数（较从零训练节省 **`183–186 倍`**参数）即在 `sub-03`（10 词 `F1 = 0.584, r = 0.636`）与稀疏触点被试 `sub-08`（30 词 `F1 = 0.458` vs 从零训练 `0.333`）上超越单被试从零训练，并零重训直连冻结 Phase 1 `1-Step MeanFlow` 实现 **`~39 ms`** 实时发声；
+* **双时钟实时 `pylsl` 闭环合成与真人音色热切换**：`Mode S1` 端到端闭环总延迟 **`38.16 ms`**（`LSL` 跳延时 `0.322 ms`），`Mode S2` `v3` 端到端词提交闭环总延迟 **`149.05 ms`**（`LSL` 跳延时 `0.493 ms`）。
+
+---
+
+## 五、常见问题与避坑速查（FAQ & Troubleshooting）
+
+1. **`import pylsl` 报错 `RuntimeError: LSL binary library file was not found`**：
+   请先安装系统级 `liblsl`（macOS 执行 `brew install labstreaminglayer/tap/lsl`；Linux 推荐 `conda install -c conda-forge liblsl`）。若自定义了安装位置，设置环境变量 `export PYLSL_LIB=/opt/homebrew/lib/liblsl.dylib` 即可。
+2. **想要强制重新训练已有缓存的模型或重建特征库**：
+   默认情况下，所有脚本检测到已生成的 `models/checkpoints/.../*.pt` 或 `data/processed/...` 缓存会直接加载以节省时间。如需从头重训或重建数据缓存，传入 `--force-retrain` 或 `--force-rebuild-data` / `--force-rebuild-cache` 即可。
+3. **内存占用与防 OOM 机制**：
+   本项目全部大规模预处理缓存（`25h LibriTTS-R` 与 `45-Session B2T25`）均采用零 Pickle 的 `numpy.memmap` 分片存储，16 GB 统一内存的 MacBook 亦可平稳运行全套训练与评测。
+4. **提交 PR 前的独立仓库合规自检**：
+   在本项目根目录执行 `python3 scripts/verify_project.py`，一键校验零本地隐私路径泄露、零断链且无越界父目录引用。

@@ -1,0 +1,45 @@
+# Standalone .gitignore for NeuroFlow-Voice (Project_NeuroFlow_Voice)
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+env/
+
+# Isolated datasets, pretrained codec/model checkpoints, and audio/HTML outputs
+data/
+models/
+outputs/
+
+# Build & binary neural/audio artifacts
+**/dist/
+**/build/
+*.edf
+*.gdf
+*.fif
+*.nwb
+*.mat
+*.h5
+*.hdf5
+*.xdf
+*.pkl
+*.npz
+*.npy
+*.onnx
+*.safetensors
+*.pt
+*.pth
+*.wav
+*.flac
+
+# OS & editor clutter
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
