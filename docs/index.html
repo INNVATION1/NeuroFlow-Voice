@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NeuroFlow-Voice | 45D SAPPI × 真人多说话人 1-Step MeanFlow 实时脑机语音基座</title>
+  <style>
+    :root {
+      --bg: #0c0f1d;
+      --surface: #141a30;
+      --surface-2: #1c2440;
+      --border: #2a3760;
+      --text: #eef2ff;
+      --muted: #a4b1d6;
+      --accent: #a78bfa;
+      --accent-2: #38bdf8;
+      --good: #34d399;
+      --warn: #fbbf24;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: radial-gradient(circle at top left, #211c48 0%, var(--bg) 52%);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    a { color: var(--accent-2); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code {
+      font-family: var(--mono);
+      background: rgba(167, 139, 250, 0.14);
+      padding: 0.12rem 0.38rem;
+      border-radius: 5px;
+      font-size: 0.9em;
+    }
+    .container {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 2.5rem 1.25rem 4rem;
+    }
+    .hero {
+      padding: 2.2rem;
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      background: linear-gradient(145deg, rgba(28, 36, 64, 0.94), rgba(14, 18, 34, 0.96));
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+    }
+    .badge-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-bottom: 1rem;
+    }
+    .badge {
+      display: inline-block;
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 0.25rem 0.65rem;
+      border-radius: 999px;
+      border: 1px solid rgba(52, 211, 153, 0.35);
+      background: rgba(52, 211, 153, 0.1);
+      color: var(--good);
+    }
+    h1 {
+      margin: 0 0 0.75rem;
+      font-size: clamp(1.75rem, 3.2vw, 2.5rem);
+      line-height: 1.2;
+      letter-spacing: -0.02em;
+    }
+    .subtitle {
+      margin: 0 0 1.4rem;
+      color: var(--muted);
+      font-size: 1.05rem;
+      max-width: 78ch;
+    }
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      padding: 0.62rem 1.15rem;
+      border-radius: 10px;
+      font-weight: 600;
+      font-size: 0.92rem;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+    }
+    .btn.primary {
+      background: linear-gradient(135deg, #7c3aed, #2563eb);
+      border-color: transparent;
+      color: #ffffff;
+    }
+    .btn:hover { text-decoration: none; filter: brightness(1.08); }
+    section { margin-top: 2.5rem; }
+    h2 {
+      font-size: 1.35rem;
+      margin: 0 0 1rem;
+      padding-bottom: 0.45rem;
+      border-bottom: 1px solid var(--border);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(235px, 1fr));
+      gap: 1rem;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1.2rem 1.25rem;
+    }
+    .card h3 {
+      margin: 0 0 0.45rem;
+      font-size: 1.05rem;
+      color: var(--accent);
+    }
+    .card p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.93rem;
+    }
+    .kpi {
+      font-size: 1.55rem;
+      font-weight: 700;
+      color: var(--good);
+      margin-bottom: 0.25rem;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      font-size: 0.93rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 0.75rem 0.9rem;
+      border-bottom: 1px solid var(--border);
+    }
+    th {
+      background: var(--surface-2);
+      color: var(--text);
+      font-weight: 600;
+    }
+    td { color: var(--muted); }
+    tr:last-child td { border-bottom: none; }
+    .slot-box {
+      border: 1px dashed #4a3f88;
+      background: rgba(20, 26, 48, 0.72);
+      border-radius: 14px;
+      padding: 1.25rem;
+    }
+    .slot-meta {
+      font-family: var(--mono);
+      font-size: 0.82rem;
+      color: var(--warn);
+      margin-bottom: 0.45rem;
+    }
+    pre {
+      margin: 0.75rem 0 0;
+      padding: 1rem;
+      border-radius: 12px;
+      background: #070a15;
+      border: 1px solid var(--border);
+      overflow-x: auto;
+      font-family: var(--mono);
+      font-size: 0.85rem;
+      color: #d7e3ff;
+    }
+    footer {
+      margin-top: 3.5rem;
+      padding-top: 1.25rem;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 0.88rem;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <header class="hero">
+      <div class="badge-row">
+        <span class="badge">0.0 ms Future Leakage</span>
+        <span class="badge">38.16 ms Mode S1 E2E</span>
+        <span class="badge">40-Speaker 1-Step MeanFlow</span>
+        <span class="badge">11-Subject 3D Perceiver</span>
+      </div>
+      <h1>NeuroFlow-Voice</h1>
+      <p class="subtitle">
+        多头因果神经编码 × 被试无关 <code>45D SAPPI</code> 双时钟标准接口 × 真人多说话人 <code>1-Step MeanFlow</code> 声学基座（横跨 <code>Vocos Mel @ 50 Hz</code> 与 <code>Kyutai Mimi 64D @ 12.5 Hz</code> 双流形），支持 45-Session 跨年纵向校准与 11 被试 3D 皮层空间核跨脑迁移。
+      </p>
+      <div class="cta-row">
+        <a class="btn primary" href="https://github.com/INNVATION1/NeuroFlow-Voice" target="_blank" rel="noopener">GitHub 源码仓库</a>
+        <a class="btn" href="https://github.com/INNVATION1/NeuroFlow-Voice/blob/main/00_Architecture_Spec.md" target="_blank" rel="noopener">架构与数学规格</a>
+        <a class="btn" href="https://github.com/INNVATION1/NeuroFlow-Voice/blob/main/03_CrossSubject_And_HighIntelligibility_Report.md" target="_blank" rel="noopener">v3 旗舰评测白皮书</a>
+        <a class="btn" href="https://innvation1.github.io/NeuroChimera-Stream/" target="_blank" rel="noopener">姊妹站：NeuroChimera-Stream</a>
+        <a class="btn" href="https://github.com/INNVATION1/BCI-Research" target="_blank" rel="noopener">母仓：BCI-Research</a>
+      </div>
+    </header>
+
+    <section>
+      <h2>四层全解耦实时语音基座架构</h2>
+      <div class="grid">
+        <article class="card">
+          <h3>1. 可插拔空间读入层</h3>
+          <p>支持跨日仿射 <code>SessionAffineReadIn</code>、非线性低秩残差 <code>LoRAResidualSessionReadIn</code> + 无监督因果熵最小化 TTA，以及满秩 3D 皮层连续核 <code>PerceiverCoordReadIn</code>。</p>
+        </article>
+        <article class="card">
+          <h3>2. 纵向/跨脑因果主干</h3>
+          <p>6 层 <code>d=384</code> RoPE 环形 <code>KV-Cache</code> 滑窗因果 Transformer，支持纵向 <code>Masked Neural Span SSL</code> 自监督预训练与软音素/韵律多任务联合表征。</p>
+        </article>
+        <article class="card">
+          <h3>3. 45D SAPPI 双时钟接口</h3>
+          <p><code>Mode S1</code>（<code>38.16 ms</code> <code>pylsl</code> 帧同步听觉反馈）与 <code>Mode S2</code>（<code>149.05 ms</code> 词边界自然语速轨 + 因果韵律预测器 + 词内犹豫吸收前缀树词级 LM）。</p>
+        </article>
+        <article class="card">
+          <h3>4. 1-Step MeanFlow 声学底座</h3>
+          <p>在 <code>LibriTTS-R</code> 25h 40 位平衡男女说话人语料上预训练并永久冻结，支持 Space A（ONNX <code>StreamingVocos</code>）与 Space B（<code>Mimi 64D</code>）及男女音色零重训热切换。</p>
+        </article>
+      </div>
+    </section>
+
+    <section>
+      <h2>核心实测指标里程碑（v1 → v2 → v3）</h2>
+      <div class="grid" style="margin-bottom: 1rem;">
+        <div class="card">
+          <div class="kpi">5.56% / 6.75%</div>
+          <p>Phase 1 40 说话人盲测最佳女/男声 <code>Wav2Vec2 WER</code>（单核流网络仅 <code>3.39 ms</code>）</p>
+        </div>
+        <div class="card">
+          <div class="kpi">14.04%</div>
+          <p>Phase 2 40-Session + Longitudinal SSL 零 LM 原始 <code>PER</code>（6-Session 基线为 18.72%）</p>
+        </div>
+        <div class="card">
+          <div class="kpi">45.81%</div>
+          <p>v3 Route 1 端到端真人语音 <code>Wav2Vec2 WER</code>（由 v2 81.22% 直降 35.41 个百分点）</p>
+        </div>
+        <div class="card">
+          <div class="kpi">38.16 ms</div>
+          <p><code>Mode S1</code> 端到端 <code>pylsl</code> 闭环发声总延迟（严格 <code>0.0</code> 未来前瞻）</p>
+        </div>
+      </div>
+      <table>
+        <thead>
+          <tr><th>阶段 / 模块</th><th>任务与实验设置</th><th>关键实测结果</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>Phase 1</strong> · 声学先验底座</td><td><code>LibriTTS-R</code> 25h 40 说话人 Space A 1-Step MeanFlow</td><td><code>MCD_oracle = 2.97 dB</code> · <code>MCD_human = 3.66 dB</code></td></tr>
+          <tr><td><strong>Route 1</strong> · 高可懂度桥接</td><td>728 句未见测试集流式前缀树 + <code>CausalWordLM</code></td><td><code>Text WER</code> 55.16% → <strong>26.11%</strong>（单步 <code>0.081 ms</code>）</td></tr>
+          <tr><td><strong>Route 1c</strong> · 慢性漂移校准</td><td>5 个未来月份（5.5–8.5 个月）仅 50 句（~5 分钟）校准</td><td>合成语音 <code>WER</code> 101.43% → <strong>78.62%</strong>（单月最低 61.56%）</td></tr>
+          <tr><td><strong>Phase 3</strong> · 11 被试跨脑迁移</td><td>10 位 <code>3D-sEEG</code> + <code>T15</code>，微调 &lt; 0.25% 参数</td><td>未见 <code>sub-03</code> 零样本 <code>VAD AUROC = 0.755</code>（全段 MCD 1.65 dB）</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>交互式盲听对比展示区（静态托管基础设施就绪）</h2>
+      <div class="slot-box">
+        <div class="slot-meta">STATUS: GitHub Pages 部署管线已就绪 · 静态资源槽位：docs/assets/audio/</div>
+        <p style="margin:0 0 0.85rem; color: var(--muted);">
+          仓库内 <code>scripts/build_interactive_showcase_html.py</code> 可从本地评测产物动态生成完整盲听页；本静态站点已完成 GitHub Actions 发布配置，后续可将精选 <code>.mp3</code> / <code>.ogg</code> 对比试听句放入 <code>docs/assets/audio/</code> 并挂载至下方对比卡片：
+        </p>
+        <div class="grid">
+          <div class="card">
+            <h3>对比组 A · v2 vs. v3 端到端</h3>
+            <p>规则方波 SAPPI + 二元词典（v2）vs. 学习因果韵律 + 流式束搜索 LM（v3）。</p>
+          </div>
+          <div class="card">
+            <h3>对比组 B · Space A vs. Space B</h3>
+            <p><code>Vocos 100-bin Mel @ 50 Hz</code> 与 <code>Kyutai Mimi 64D @ 12.5 Hz</code> 双流形 1-Step 生成音色对比。</p>
+          </div>
+          <div class="card">
+            <h3>对比组 C · 音色热切换 &amp; 漂移校准</h3>
+            <p>同一段脑电零重训切换真人女声（<code>#4446</code>）/ 男声（<code>#8297</code>）与 50 句跨月自愈对比。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>本地 1 分钟零数据自检</h2>
+      <pre>git clone https://github.com/INNVATION1/NeuroFlow-Voice.git
+cd NeuroFlow-Voice
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python -e ".[dev]"
+.venv/bin/pytest -v tests</pre>
+    </section>
+
+    <footer>
+      <span>NeuroFlow-Voice · Part of <a href="https://github.com/INNVATION1/BCI-Research" target="_blank" rel="noopener">BCI-Research</a></span>
+      <span>Code: MIT License · Docs: CC BY-NC-SA 4.0</span>
+    </footer>
+  </main>
+</body>
+</html>
