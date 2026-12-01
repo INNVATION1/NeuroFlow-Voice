@@ -24,6 +24,25 @@
 
 ---
 
+## 系统架构与整体训练流程总览（Architecture & Training Pipeline）
+
+### 端到端实时因果模型架构（v3）
+
+![NeuroFlow-Voice v3 四层解耦流式模型架构](./docs/assets/neuroflow_architecture.svg)
+
+### 四阶段解耦训练与跨脑迁移全流程
+
+![NeuroFlow-Voice 四阶段解耦训练与跨脑迁移流程图](./docs/assets/neuroflow_training_pipeline.svg)
+
+| 阶段 | 核心脚本 | 语料与规模 | 训练模块 vs. 冻结模块 | 核心目标与关键产出 |
+| :--- | :--- | :--- | :--- | :--- |
+| **Phase 1**<br>真人声学先验底座 | [`run_phase1_audio_prior.py`](./scripts/run_phase1_audio_prior.py) | `LibriTTS-R` 25h（40 位平衡男女说话人） | **训练**：`OT-CFM` 教师 $\to$ 有界 `1-Step MeanFlow`（Space A &amp; B）<br>**训练后永久冻结** | 构造被试无关 `45D SAPPI -> 24 kHz` 一步语音先验（`MCD_oracle 2.97 dB`，最佳音色 `WER 5.56%`） |
+| **Phase 2**<br>纵向神经基础模型 | [`run_phase2_longitudinal_and_bridge.py`](./scripts/run_phase2_longitudinal_and_bridge.py) | `B2T25` (`T15` 45 Session / 16 个月) | **2A/2B 训练**：`SessionAffineReadIn` + 6L RoPE（`Masked SSL` + CTC/韵律）<br>**2C 校准**：冻结 `&gt;99%` 主干，50 句微调读入层；**全程冻结 Phase 1** | 40-Session + SSL 将 `PER` 压至 `14.04%`；5 个未来漂移月仅需 50 句（~5 min）校准（`PER 79.74% -> 41.68%`） |
+| **v3 Route 1**<br>零重训高懂度桥接 | [`run_route1_high_intelligibility.py`](./scripts/run_route1_high_intelligibility.py) | `B2T25` `core_train` + 5 个未来漂移月 | **训练**：`CausalSAPPIProsodyPredictor`、`CausalWordLM`、`LoRAResidualSessionReadIn` + 因果熵 TTA<br>**冻结**：Phase 1 + Phase 2 主干 | 音素时长误差降至 `24.79 ms`，728 句流式 `Text WER` 降至 `26.11%`，48 句端到端语音 `WER` 直降 `35.41` pts 至 `45.81%` |
+| **v3 Phase 3**<br>11 被试 3D 跨脑基座 | [`run_phase3_cross_subject.py`](./scripts/run_phase3_cross_subject.py) | 10 位 `3D-sEEG` + `T15` 256ch | **训练**：`PerceiverCoordReadIn` + 共享 6L RoPE 主干；少样本仅微调 `&lt;0.25%` 参数<br>**直连冻结 Phase 1 MeanFlow** | 未见新脑 `sub-03` 零样本 `VAD AUROC = 0.755`（全段 `MCD = 1.65 dB`），参数量较从零训练减少 `183–186×` |
+
+---
+
 ## 一、环境准备与硬件兼容性（Prerequisites）
 
 * **计算设备自动适配**：所有训练脚本均自动检测 **Apple Silicon (`mps`) $\to$ NVIDIA GPU (`cuda`) $\to$ `cpu`**，无需手动改代码；流式合成与延迟评测默认在单核 CPU + ONNX Runtime 上运行即可跑进 `< 39 ms` 实时线。

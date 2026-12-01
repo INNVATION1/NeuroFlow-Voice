@@ -18,6 +18,11 @@
 
 ## 二、总体四层因果流式架构（Dual-Space × Multi-Step/One-Step Matrix）
 
+![NeuroFlow-Voice v3 四层解耦流式模型架构](./docs/assets/neuroflow_architecture.svg)
+
+<details>
+<summary>📐 点击展开文本版 Mermaid 架构图（可编辑源码对照）</summary>
+
 ```mermaid
 flowchart LR
     subgraph L1["Layer 1: 严格因果神经信号前端 (50 Hz / 20 ms)"]
@@ -58,6 +63,8 @@ flowchart LR
     H0 & H1 & H2 --> SPA & SPB
 ```
 
+</details>
+
 ---
 
 ## 三、关键数学与工程设计细节
@@ -87,7 +94,34 @@ flowchart LR
 
 ---
 
-## 四、工程与合规护栏（Guardrails）
+## 四、整体四阶段解耦训练与校准流程（Phase 1 → Phase 2 → v3 Route 1 → Phase 3）
+
+为了兼顾**真人多说话人声学保真度**、**跨月神经信号漂移鲁棒性**与**跨被试/跨模态零重训迁移能力**，`NeuroFlow-Voice` 采用严格解耦的四阶段渐进式训练与冻结策略：
+
+![NeuroFlow-Voice 四阶段解耦训练与跨脑迁移流程图](./docs/assets/neuroflow_training_pipeline.svg)
+
+### 4.1 Phase 1：真人多说话人 `1-Step MeanFlow` 声学先验底座（训练后永久冻结）
+* **数据与特征构建**（[`libritts_sappi.py`](./src/neuroflow/acoustic_prior/libritts_sappi.py)）：在 `LibriTTS-R` `25.00 小时`（`19,664` 句、40 位平衡男女说话人）上，通过 `20 ms` MAP 声学变点对齐构造标准 `45D SAPPI` 输入，并注入 `25%` 构音障碍慢语速增强（长塞音自动衰减至静音以消除连续嘶声），同步生成 Space A（`Vocos 100-bin Log-Mel @ 50 Hz`）与 Space B（`Kyutai Mimi 64D` 仅训练集 SVD 正交白化流形 `@ 12.5 Hz`）零 Pickle `numpy.memmap` 分片缓存。
+* **教师蒸馏与一步均值流**（[`train_prior.py`](./src/neuroflow/acoustic_prior/train_prior.py)）：先训练 `Frame-Causal OT-CFM` 教师模型，再通过有界 $\hat{\mathbf{x}}_1$ 端点参数化、无分类器引导（CFG）烘焙与频谱共振峰斜率/时间调制双梯度损失蒸馏出 `OneStepMeanFlowHead`（逐层 `AdaLN-Zero` 调制 40 位说话人音色）。训练完成后**永久冻结全部 Phase 1 权重**。
+
+### 4.2 Phase 2：纵向自监督预训练与 5 个未来月极速漂移校准
+* **Stage 2A（无监督纵向表征）**：在 `B2T25`（`T15`）前 `40` 个纵向 Session 上，以 `Masked Neural Span SSL`（`18%` 连续片段掩码、`span_len = 3`）训练 `SessionAffineReadIn` 与 6 层 RoPE 因果 Transformer（锁定 `FP32` + $\mu$P 学习率上界 + `AdamW eps=1e-4`）。
+* **Stage 2B（多任务音素/韵律监督）**：联合训练 `41` 类音素锚定头（`CTC` + 帧对齐 `CE`）与 `3D` 因果韵律头，直接输出 `45D SAPPI` 对接已冻结的 Phase 1 `1-Step MeanFlow`（在相同 6-Session 未见盲测集上，`PER` 由 `18.72%` $\to$ `16.03%` $\to$ `14.04%`）。
+* **Stage 2C（跨月漂移 5 分钟校准）**：面对相隔 `5.5–8.5` 个月的 5 个未来测试 Session，冻结 **`> 99%` 主干参数**，仅用每个 Session 的前 `50` 句（`~5 分钟`）微调新 Session 的读入适配器，平均 `PER` 由从零训练的 `79.74%` 降至 `41.68%`。
+
+### 4.3 v3 Route 1：零重训高可懂度桥接与非线性慢漂移适应
+在不改动任何 Phase 1 与 Phase 2 主干权重的前提下，升级 `Mode S2` 词边界出声通路与慢性漂移读入层：
+1. **Route 1A（[`prosody_predictor.py`](./src/neuroflow/sappi/prosody_predictor.py)）**：训练 `CausalSAPPIProsodyPredictor` 预测音素时长与抛物线平滑韵律弧线，替代固定方波时长，将音素时长误差由 `40.67 ms` 压至 `24.79 ms`。
+2. **Route 1B（[`beam_lm_decoder.py`](./src/neuroflow/sappi/beam_lm_decoder.py)）**：仅在 `core_train` 语料上训练 `CausalWordLM`，配合带**词内犹豫 `SIL` 吸收机制**的发音前缀树 CTC 束搜索解码器（单步 `0.081 ms`），将 `728` 句未见测试集流式 `Text WER` 从 `55.16%` 降至 `26.11%`，端到端 48 句真人语音 `Wav2Vec2 WER` 由 `81.22%` 直降 `35.41` 个百分点至 `45.81%`。
+3. **Route 1C（[`nonlinear_calibration.py`](./src/neuroflow/longitudinal/nonlinear_calibration.py)）**：以 `LoRAResidualSessionReadIn`（第 0 步与线性锚点严格恒等）叠加因果指数移动平均（EMA）熵最小化测试时自适应（TTA），将 5 个未来漂移月的平均端到端语音 `WER` 由 `101.43%` 降至 `78.62%`（单月最低 `61.56%`）。
+
+### 4.4 v3 Phase 3：11 被试（`3D-sEEG` + `T15`）跨脑空间核基础模型
+* **统一 3D 皮层连续核**（[`readin_adapters.py`](./src/neuroflow/frontend/readin_adapters.py) · [`train_phase3_foundation.py`](./src/neuroflow/cross_subject/train_phase3_foundation.py)）：将 10 位 `Dutch-iBIDS` `3D-sEEG` 人类受试者与 `T15` 256 导微电极纳入统一 `PerceiverCoordReadIn`（3D 傅里叶坐标核 + 模态/个体嵌入 + $\sqrt{N_{\text{ch}}/32}$ 密度归一化）与共享 6 层 RoPE 因果主干联合预训练。
+* **零样本与极少样本新大脑迁移**：在留一未见人脑 `sub-03` 上实现纯 3D 坐标 0 样本直推（`VAD AUROC = 0.755`，全段 `MCD = 1.65 dB`）；仅微调 **`< 0.25%` 参数**（较单被试从零训练节省 `183–186×` 参数）即全面超越单被试基线，并零重训直连冻结 Phase 1 `1-Step MeanFlow` 实现 `< 39 ms` 实时发声。
+
+---
+
+## 五、工程与合规护栏（Guardrails）
 1. **严格零未来泄露单测**：固定随机噪声种子 $\mathbf{x}_0$，任意篡改 $t+1 \dots T$ 的输入神经帧，断言 $0 \dots t$ 帧的前端隐状态、音素概率、流匹配声学输出逐元素误差严格为 `0.0`。
 2. **严格顺时序切分**：所有归一化器、Mimi 正交投影矩阵、音素时长对齐模型均严格仅在顺时序 `train` 集拟合，`val` 与 `heldout_test` 零统计量泄露。
 3. **零隐私路径泄露**：全仓使用 `pathlib.Path` 相对解析，通过 `scripts/verify_project.py` 独立仓与主仓双重门禁校验。

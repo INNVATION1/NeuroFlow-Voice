@@ -166,6 +166,25 @@
       color: var(--warn);
       margin-bottom: 0.45rem;
     }
+    .diagram-frame {
+      margin-top: 1.25rem;
+      background: #0a0f1e;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 0.9rem;
+      box-shadow: 0 14px 34px rgba(0, 0, 0, 0.28);
+    }
+    .diagram-frame img {
+      display: block;
+      width: 100%;
+      height: auto;
+      border-radius: 10px;
+    }
+    .diagram-caption {
+      margin: 0.65rem 0 0;
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
     pre {
       margin: 0.75rem 0 0;
       padding: 1rem;
@@ -232,6 +251,36 @@
           <p>在 <code>LibriTTS-R</code> 25h 40 位平衡男女说话人语料上预训练并永久冻结，支持 Space A（ONNX <code>StreamingVocos</code>）与 Space B（<code>Mimi 64D</code>）及男女音色零重训热切换。</p>
         </article>
       </div>
+      <figure class="diagram-frame">
+        <img src="assets/neuroflow_architecture.svg" alt="NeuroFlow-Voice v3 End-to-End Real-Time Causal Architecture" loading="lazy" />
+        <figcaption class="diagram-caption">图 1：NeuroFlow-Voice v3 端到端六级因果流式架构（3D 空间核读入 × 双尺度 RoPE Transformer × 45D SAPPI 双时钟 × 冻结 1-Step MeanFlow × 双声学空间）。</figcaption>
+      </figure>
+    </section>
+
+    <section>
+      <h2>整体四阶段解耦训练与跨脑迁移流程</h2>
+      <div class="grid">
+        <article class="card">
+          <h3>Phase 1 · 真人声学先验</h3>
+          <p>在 <code>LibriTTS-R</code> 25h（40 说话人）上蒸馏有界 <code>1-Step MeanFlow</code> 声学底座，训练完成后<strong>永久冻结</strong>供所有神经阶段复用。</p>
+        </article>
+        <article class="card">
+          <h3>Phase 2 · 纵向基础模型</h3>
+          <p>在 <code>T15</code> 45-Session（跨 16 个月）上运行无监督 <code>Masked Neural Span SSL</code> 与多任务音素/韵律解码，并用 50 句完成跨月校准。</p>
+        </article>
+        <article class="card">
+          <h3>v3 Route 1 · 零重训高懂度</h3>
+          <p>冻结 Phase 1+2 主干，训练因果韵律预测器、词级前缀树束搜索 LM 与 <code>LoRA + 熵 TTA</code>，端到端语音 WER 直降 35.41 pts。</p>
+        </article>
+        <article class="card">
+          <h3>v3 Phase 3 · 11 被试 3D 跨脑</h3>
+          <p>联合 10 位 <code>3D-sEEG</code> + <code>T15</code> 训练满秩 3D <code>PerceiverCoordReadIn</code>，新大脑仅微调 <code>&lt;0.25%</code> 参数即直出实时语音。</p>
+        </article>
+      </div>
+      <figure class="diagram-frame">
+        <img src="assets/neuroflow_training_pipeline.svg" alt="NeuroFlow-Voice 4-Stage Decoupled Training and Adaptation Pipeline" loading="lazy" />
+        <figcaption class="diagram-caption">图 2：Phase 1 → Phase 2 → v3 Route 1 → v3 Phase 3 四阶段解耦训练、参数冻结策略与零泄露防线全览。</figcaption>
+      </figure>
     </section>
 
     <section>
