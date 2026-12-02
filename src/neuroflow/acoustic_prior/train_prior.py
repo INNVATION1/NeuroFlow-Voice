@@ -605,36 +605,77 @@ def train_and_evaluate_audio_prior(
         cfg_drop_prob=0.08,
     )
 
-    l1_a, cfm_a, mf_a = _train_prior_space_heads(
-        sap_a_tr,
-        mel_a_tr,
-        vad_a_tr,
-        spk_a_tr,
-        flow_cfg=cfg_a,
-        train_dev=dev,
-        space_name="Prior_SpaceA_Vocos",
-        bucket_len=256,
-        l1_steps=l1_steps_a,
-        cfm_steps=cfm_steps_a,
-        mf_steps=mf_steps_a,
-        batch_size=32,
-        seed=2026,
-    )
-    l1_b, cfm_b, mf_b = _train_prior_space_heads(
-        sap_b_tr,
-        mimi_b_tr,
-        vad_b_tr,
-        spk_b_tr,
-        flow_cfg=cfg_b,
-        train_dev=dev,
-        space_name="Prior_SpaceB_Mimi",
-        bucket_len=64,
-        l1_steps=l1_steps_b,
-        cfm_steps=cfm_steps_b,
-        mf_steps=mf_steps_b,
-        batch_size=32,
-        seed=3026,
-    )
+    ckpt_dir.mkdir(parents=True, exist_ok=True)
+    sa_cache = ckpt_dir / "space_a_heads.pt"
+    sb_cache = ckpt_dir / "space_b_heads.pt"
+
+    if sa_cache.exists() and not force_retrain:
+        print(f"[Phase 1] Loading cached Space A heads -> {sa_cache}", flush=True)
+        sa_blob = torch.load(sa_cache, map_location="cpu", weights_only=False)
+        l1_a = DeterministicL1Head(cfg_a)
+        cfm_a = FrameCausalOTCFMHead(cfg_a)
+        mf_a = OneStepMeanFlowHead(cfg_a)
+        l1_a.load_state_dict(sa_blob["l1"])
+        cfm_a.load_state_dict(sa_blob["cfm"])
+        mf_a.load_state_dict(sa_blob["mf"])
+    else:
+        l1_a, cfm_a, mf_a = _train_prior_space_heads(
+            sap_a_tr,
+            mel_a_tr,
+            vad_a_tr,
+            spk_a_tr,
+            flow_cfg=cfg_a,
+            train_dev=dev,
+            space_name="Prior_SpaceA_Vocos",
+            bucket_len=256,
+            l1_steps=l1_steps_a,
+            cfm_steps=cfm_steps_a,
+            mf_steps=mf_steps_a,
+            batch_size=32,
+            seed=2026,
+        )
+        torch.save(
+            {
+                "l1": l1_a.cpu().state_dict(),
+                "cfm": cfm_a.cpu().state_dict(),
+                "mf": mf_a.cpu().state_dict(),
+            },
+            sa_cache,
+        )
+
+    if sb_cache.exists() and not force_retrain:
+        print(f"[Phase 1] Loading cached Space B heads -> {sb_cache}", flush=True)
+        sb_blob = torch.load(sb_cache, map_location="cpu", weights_only=False)
+        l1_b = DeterministicL1Head(cfg_b)
+        cfm_b = FrameCausalOTCFMHead(cfg_b)
+        mf_b = OneStepMeanFlowHead(cfg_b)
+        l1_b.load_state_dict(sb_blob["l1"])
+        cfm_b.load_state_dict(sb_blob["cfm"])
+        mf_b.load_state_dict(sb_blob["mf"])
+    else:
+        l1_b, cfm_b, mf_b = _train_prior_space_heads(
+            sap_b_tr,
+            mimi_b_tr,
+            vad_b_tr,
+            spk_b_tr,
+            flow_cfg=cfg_b,
+            train_dev=dev,
+            space_name="Prior_SpaceB_Mimi",
+            bucket_len=64,
+            l1_steps=l1_steps_b,
+            cfm_steps=cfm_steps_b,
+            mf_steps=mf_steps_b,
+            batch_size=32,
+            seed=3026,
+        )
+        torch.save(
+            {
+                "l1": l1_b.cpu().state_dict(),
+                "cfm": cfm_b.cpu().state_dict(),
+                "mf": mf_b.cpu().state_dict(),
+            },
+            sb_cache,
+        )
 
     l1_a_cpu, cfm_a_cpu, mf_a_cpu = l1_a.cpu().eval(), cfm_a.cpu().eval(), mf_a.cpu().eval()
     l1_b_cpu, cfm_b_cpu, mf_b_cpu = l1_b.cpu().eval(), cfm_b.cpu().eval(), mf_b.cpu().eval()

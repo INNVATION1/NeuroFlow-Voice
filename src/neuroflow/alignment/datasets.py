@@ -761,7 +761,9 @@ def build_or_load_b2t25_aligned_store(
 
     b2t_root = resolved.resolve_b2t25_raw_dir()
     discovered = sorted(
-        p.name for p in b2t_root.iterdir() if p.is_dir() and (p / "data_train.hdf5").exists()
+        p.name
+        for p in b2t_root.iterdir()
+        if p.is_dir() and (p / "data_train.hdf5").exists() and (p / "data_val.hdf5").exists()
     )
     if max_sessions is not None:
         discovered = discovered[:max_sessions]

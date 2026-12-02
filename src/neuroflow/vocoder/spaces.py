@@ -8,6 +8,7 @@ Provides:
 
 from __future__ import annotations
 
+import inspect
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -223,15 +224,15 @@ class StreamingVocosSynthesizer:
             onnx_cache.parent.mkdir(parents=True, exist_ok=True)
             wrapper = _VocosSpectralExportWrapper(self.space.vocos).cpu().eval()
             dummy = torch.zeros(1, VOCOS_N_MELS, 14, dtype=torch.float32)
-            torch.onnx.export(
-                wrapper,
-                (dummy,),
-                str(onnx_cache),
-                input_names=["mel"],
-                output_names=["stft_raw"],
-                dynamic_axes={"mel": {2: "L"}, "stft_raw": {1: "L"}},
-                opset_version=17,
-            )
+            export_kwargs: dict[str, object] = {
+                "input_names": ["mel"],
+                "output_names": ["stft_raw"],
+                "dynamic_axes": {"mel": {2: "L"}, "stft_raw": {1: "L"}},
+                "opset_version": 17,
+            }
+            if "dynamo" in inspect.signature(torch.onnx.export).parameters:
+                export_kwargs["dynamo"] = False
+            torch.onnx.export(wrapper, (dummy,), str(onnx_cache), **export_kwargs)  # type: ignore[arg-type]
             self.space.vocos.to(self.space.device)
 
         so = ort.SessionOptions()
@@ -484,7 +485,9 @@ class MimiCodecLatentSpace:
         )
         emb = self.mimi.upsample(zq_bcl)
         dec_out = self.mimi.decoder_transformer(emb.transpose(1, 2), return_dict=False)
-        wav = self.mimi.decoder(dec_out[0].transpose(1, 2))[0, 0]
+        dec_wav = self.mimi.decoder(dec_out[0].transpose(1, 2))
+        wav_bcn = dec_wav if isinstance(dec_wav, torch.Tensor) else dec_wav[0]
+        wav = wav_bcn[0, 0]
         res: Float32Array = torch.clamp(wav, -0.99, 0.99).cpu().numpy().astype(np.float32)
         return res
 

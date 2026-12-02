@@ -607,6 +607,7 @@ def run_suite2_b2t25_open_vocab(
     flow_steps: int = 900,
     mf_steps: int = 550,
     eval_subset_count: int = 36,
+    max_sessions: int = 6,
 ) -> dict[str, Any]:
     print(
         "\n=== [Suite 2] T15 256-ch Intracortical Open-Vocabulary Voice (`Brain-to-Text '25`) ===",
@@ -614,6 +615,7 @@ def run_suite2_b2t25_open_vocab(
     )
     store = build_or_load_b2t25_aligned_store(
         paths=paths,
+        max_sessions=max_sessions,
         aligner_steps=650,
         mimi_proj_dim=64,
         device=train_dev,
@@ -985,6 +987,7 @@ def main() -> None:
     parser.add_argument("--flow-steps", type=int, default=900)
     parser.add_argument("--mf-steps", type=int, default=550)
     parser.add_argument("--eval-count", type=int, default=36)
+    parser.add_argument("--max-sessions", type=int, default=6)
     parser.add_argument("--require-mps", action="store_true")
     args = parser.parse_args()
 
@@ -1004,6 +1007,7 @@ def main() -> None:
         flow_steps=args.flow_steps,
         mf_steps=args.mf_steps,
         eval_subset_count=args.eval_count,
+        max_sessions=args.max_sessions,
     )
     elapsed_s = round(time.perf_counter() - t0, 2)
 

@@ -351,11 +351,14 @@ def build_or_load_libritts_sappi_store(
     labels = bundle.get_labels()
     char_to_id = {lbl: idx for idx, lbl in enumerate(labels)}
     dev = torch.device(align_device)
+    codec_dev = dev if dev.type == "cuda" else torch.device("cpu")
     w2v = bundle.get_model().eval().to(dev)
-    resamp_16k = torchaudio.transforms.Resample(orig_freq=24000, new_freq=16000)
+    resamp_16k = torchaudio.transforms.Resample(orig_freq=24000, new_freq=16000).to(codec_dev)
 
-    space_a = VocosMelSpace(paths=resolved, device="cpu")
-    space_b = MimiCodecLatentSpace(paths=resolved, device="cpu", num_quantizers=mimi_num_quantizers)
+    space_a = VocosMelSpace(paths=resolved, device=codec_dev)
+    space_b = MimiCodecLatentSpace(
+        paths=resolved, device=codec_dev, num_quantizers=mimi_num_quantizers
+    )
     sil_wav = np.zeros((2400,), dtype=np.float32)
     sil_mel_raw = space_a.encode_waveform_50hz(sil_wav, normalize=False)[0]
 
@@ -412,17 +415,20 @@ def build_or_load_libritts_sappi_store(
                 batch_24[i, : len(w)] = w
 
             w24_t = torch.from_numpy(batch_24)
-            # 1. Batched Vocos 50 Hz Mel extraction on CPU
-            v_feats = space_a.vocos.feature_extractor(w24_t)
+            w24_codec_t = w24_t.to(codec_dev)
+            # 1. Batched Vocos 50 Hz Mel extraction (CUDA when available, else CPU)
+            v_feats = space_a.vocos.feature_extractor(w24_codec_t)
             v_50_all = (
                 F.interpolate(v_feats, size=max_t50, mode="linear", align_corners=False)
                 .transpose(1, 2)
+                .detach()
+                .cpu()
                 .numpy()
                 .astype(np.float32)
             )
 
-            # 2. Batched Wav2Vec2 50 Hz character forced alignment (fixed bucket on MPS/CPU)
-            w16_t = resamp_16k(w24_t)
+            # 2. Batched Wav2Vec2 50 Hz character forced alignment (fixed bucket on MPS/CUDA/CPU)
+            w16_t = resamp_16k(w24_codec_t)
             # Pad w16_t to static bucket (80000, 128000, 192000) to avoid MPS dynamic recompiles!
             s16 = w16_t.shape[1]
             b16 = 80000 if s16 <= 80000 else (128000 if s16 <= 128000 else 192000)
@@ -434,9 +440,11 @@ def build_or_load_libritts_sappi_store(
             need_mimi = mimi_used_sec < mimi_budget_sec
             zq_all: Float32Array | None = None
             if need_mimi:
-                enc_m = space_b.mimi.encode(w24_t.unsqueeze(1), num_quantizers=mimi_num_quantizers)
+                enc_m = space_b.mimi.encode(
+                    w24_codec_t.unsqueeze(1), num_quantizers=mimi_num_quantizers
+                )
                 zq_bcl = space_b.mimi.quantizer.decode(enc_m.audio_codes)
-                zq_all = zq_bcl.transpose(1, 2).cpu().numpy().astype(np.float32)
+                zq_all = zq_bcl.transpose(1, 2).detach().cpu().numpy().astype(np.float32)
                 mimi_used_sec += sum(len(w) / 24000.0 for w in wavs_24k)
 
             for i, (r, w24, w_entries) in enumerate(
