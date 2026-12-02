@@ -19,7 +19,7 @@ from __future__ import annotations
 import copy
 import inspect
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -28,11 +28,13 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from neuroflow.flow.causal_flow import _CausalAdaLNBlock
 from neuroflow.frontend.multimodal_tfm import _apply_rope
 from neuroflow.v4_b2v.dense_prior_meanflow import PriorAnchoredDenseMeanFlow
 from neuroflow.v4_b2v.trimodal_frontend import (
     TriModalB2VFrontend,
     TriModalStepOutput,
+    _B2VCausalTransformerBlock,
 )
 
 Float32Array = npt.NDArray[np.float32]
@@ -92,7 +94,8 @@ class _Patch12HzONNXWrapper(nn.Module):
 
         new_k_list: list[torch.Tensor] = []
         new_v_list: list[torch.Tensor] = []
-        for idx, blk in enumerate(self.blocks):
+        for idx, blk_mod in enumerate(self.blocks):
+            blk = cast(_B2VCausalTransformerBlock, blk_mod)
             normed = blk.norm1(h)
             qkv = blk.qkv(normed).view(bsz, 1, 3, blk.n_heads, blk.head_dim)
             q = _apply_rope(qkv[:, :, 0].transpose(1, 2), cos_1d, sin_1d)
@@ -453,7 +456,8 @@ class _DenseMeanFlowStepONNXWrapper(nn.Module):
 
         h = self.net.in_proj(x0_bd.unsqueeze(1)) + c_ctx
         mod = self.net._build_mod(c_ctx, r0, t1, speaker_id=speaker_id)
-        for idx, blk in enumerate(self.net.blocks):
+        for idx, blk_mod in enumerate(self.net.blocks):
+            blk = cast(_CausalAdaLNBlock, blk_mod)
             h, buf_list[idx] = blk.forward_step(h, mod, buf_list[idx])
         mel_out = self.net.out_proj(self.net.out_norm(h))[:, 0, :]
         return (mel_out, new_pre_h1, new_pre_h2, *buf_list)

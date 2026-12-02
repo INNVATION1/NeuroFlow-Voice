@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 import torch
 import torch.nn.functional as F
@@ -337,7 +337,7 @@ class CausalMultimodalFrontend(nn.Module):
             state_dict[f"{prefix}read_in.weights"] = state_dict.pop(old_w)
         if old_b in state_dict and isinstance(self.read_in, SessionAffineReadIn):
             state_dict[f"{prefix}read_in.bias"] = state_dict.pop(old_b)
-        super()._load_from_state_dict(  # type: ignore[no-untyped-call]
+        cast(Any, super())._load_from_state_dict(
             state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys, error_msgs
         )
 
@@ -436,7 +436,8 @@ class CausalMultimodalFrontend(nn.Module):
         cos_td, sin_td = self.rope.slice_positions(0, n_patches)
         attn_bias = self._build_sliding_causal_bias(n_patches, patch_emb_bnd.device)
         h = patch_emb_bnd
-        for blk in self.blocks:
+        for blk_mod in self.blocks:
+            blk = cast(_CausalSlidingWindowBlock, blk_mod)
             h = blk.forward_batch(h, cos_td, sin_td, attn_bias)
         normed: torch.Tensor = self.final_norm(h)
         return normed
@@ -607,7 +608,8 @@ class CausalMultimodalFrontend(nn.Module):
             flat_p = full_patch.reshape(bsz, 1, self.cfg.patch_size * self.cfg.in_features)
             h_p = self.patch_proj(flat_p)
             cos_1d, sin_1d = self.rope.slice_positions(state.patch_step_idx, 1)
-            for idx, blk in enumerate(self.blocks):
+            for idx, blk_mod in enumerate(self.blocks):
+                blk = cast(_CausalSlidingWindowBlock, blk_mod)
                 h_p, k_new, v_new = blk.forward_step(
                     h_p, cos_1d, sin_1d, state.k_cache[idx], state.v_cache[idx]
                 )

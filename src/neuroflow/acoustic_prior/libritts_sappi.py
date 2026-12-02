@@ -17,7 +17,7 @@ import json
 import wave
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -346,7 +346,7 @@ def build_or_load_libritts_sappi_store(
 
     ta_dir = resolved.models_dir / "torchaudio_hub"
     if ta_dir.exists():
-        torch.hub.set_dir(str(ta_dir))  # type: ignore[no-untyped-call]
+        cast(Any, torch.hub).set_dir(str(ta_dir))
     bundle = torchaudio.pipelines.WAV2VEC2_ASR_BASE_960H
     labels = bundle.get_labels()
     char_to_id = {lbl: idx for idx, lbl in enumerate(labels)}

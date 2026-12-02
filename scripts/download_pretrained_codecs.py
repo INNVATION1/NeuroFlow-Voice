@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import Any, cast
 
 from huggingface_hub import snapshot_download
 
@@ -38,7 +39,7 @@ def download_all(paths: StoragePaths | None = None) -> dict[str, Path]:
     import torch
     import torchaudio
 
-    torch.hub.set_dir(str(ta_dir))  # type: ignore[no-untyped-call]
+    cast(Any, torch.hub).set_dir(str(ta_dir))
     print("[3/3] Caching WAV2VEC2_ASR_BASE_960H acoustic evaluator...")
     _ = torchaudio.pipelines.WAV2VEC2_ASR_BASE_960H.get_model()
 

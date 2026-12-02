@@ -12,6 +12,7 @@ import inspect
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import numpy.typing as npt
@@ -424,7 +425,8 @@ class MimiCodecLatentSpace:
         mimi_dir = resolved.models_dir / "kyutai_mimi"
         model_src = str(mimi_dir) if (mimi_dir / "config.json").exists() else "kyutai/mimi"
         self.device = torch.device(device)
-        self.mimi = MimiModel.from_pretrained(model_src).eval().to(self.device)
+        mimi_model: Any = MimiModel.from_pretrained(model_src)
+        self.mimi: Any = mimi_model.eval().to(self.device)
         for p in self.mimi.parameters():
             p.requires_grad_(False)
         self.num_quantizers = num_quantizers

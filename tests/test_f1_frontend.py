@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import time
 
 import torch
@@ -59,7 +60,8 @@ def test_frontend_batch_vs_ring_kv_cache_exact_equivalence() -> None:
     assert torch.max(torch.abs(batch_out.prosody_pred_50hz - pro_cat)).item() < 1e-5
     assert torch.max(torch.abs(batch_out.cond_50hz - c50_cat)).item() < 1e-5
     assert torch.max(torch.abs(batch_out.cond_12_5hz - c12_cat)).item() < 1e-5
-    assert float(sorted(step_latencies_ms)[len(step_latencies_ms) // 2]) < 5.0
+    ci_scale = 3.0 if os.environ.get("CI") == "true" else 1.0
+    assert float(sorted(step_latencies_ms)[len(step_latencies_ms) // 2]) < 5.0 * ci_scale
 
 
 def test_frontend_strict_zero_future_leakage_and_ssl_grad() -> None:

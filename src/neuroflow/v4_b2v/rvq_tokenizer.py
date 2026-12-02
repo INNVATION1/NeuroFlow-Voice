@@ -146,8 +146,10 @@ class LPCNetRVQTokenizer:
         if arr.ndim != 2:
             raise ValueError(f"Expected 2D (N_frames, D), got {arr.shape}.")
 
-        mean = np.mean(arr, axis=0, dtype=np.float64).astype(np.float32)
-        std = np.maximum(np.std(arr, axis=0, dtype=np.float64), 1e-4).astype(np.float32)
+        mean = np.asarray(np.mean(arr, axis=0, dtype=np.float64), dtype=np.float32)
+        std = np.asarray(
+            np.maximum(np.std(arr, axis=0, dtype=np.float64), 1e-4), dtype=np.float32
+        )
         residual = ((arr - mean) / std).astype(np.float32)
 
         books = np.zeros((num_codebooks, codebook_size, arr.shape[1]), dtype=np.float32)

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from typing import cast
 
 import torch
 import torch.nn.functional as F
@@ -374,7 +375,8 @@ class TriModalB2VFrontend(nn.Module):
         cos_td, sin_td = self.rope.slice_positions(0, n_p)
         bias = self._build_sliding_causal_bias(n_p, patch_emb_bnd.device)
         h = patch_emb_bnd
-        for blk in self.blocks:
+        for blk_mod in self.blocks:
+            blk = cast(_B2VCausalTransformerBlock, blk_mod)
             h = blk.forward_batch(h, cos_td, sin_td, bias)
         out: torch.Tensor = self.final_norm(h)
         return out
@@ -700,7 +702,8 @@ class TriModalB2VFrontend(nn.Module):
             flat_p = full_patch.reshape(bsz, 1, self.cfg.patch_size * c_dim)
             h_p = self.patch_proj(flat_p)
             cos_1d, sin_1d = self.rope.slice_positions(state.patch_12_idx, 1)
-            for idx, blk in enumerate(self.blocks):
+            for idx, blk_mod in enumerate(self.blocks):
+                blk = cast(_B2VCausalTransformerBlock, blk_mod)
                 h_p, k_new, v_new = blk.forward_step(
                     h_p, cos_1d, sin_1d, state.k_cache[idx], state.v_cache[idx]
                 )

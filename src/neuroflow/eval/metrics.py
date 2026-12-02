@@ -7,6 +7,7 @@ import re
 import wave
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -230,7 +231,7 @@ class Wav2Vec2ASREvaluator:
         resolved = (paths or StoragePaths.resolve()).ensure_dirs()
         ta_dir = resolved.models_dir / "torchaudio_hub"
         if ta_dir.exists():
-            torch.hub.set_dir(str(ta_dir))  # type: ignore[no-untyped-call]
+            cast(Any, torch.hub).set_dir(str(ta_dir))
         self.device = torch.device(device)
         bundle = torchaudio.pipelines.WAV2VEC2_ASR_BASE_960H
         self._sr = bundle.sample_rate  # 16000

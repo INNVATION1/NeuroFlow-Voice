@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from typing import cast
 
 import torch
 import torch.nn.functional as F
@@ -252,7 +253,8 @@ class CausalAdaLNConvNet(nn.Module):
         c_ctx = self._encode_cond_batch(cond_btd, speaker_id)
         h: torch.Tensor = self.in_proj(z_btd) + c_ctx
         mod = self._build_mod(c_ctx, r_b1, tau_b1, speaker_id=speaker_id)
-        for blk in self.blocks:
+        for blk_mod in self.blocks:
+            blk = cast(_CausalAdaLNBlock, blk_mod)
             h = blk.forward_batch(h, mod)
         out: torch.Tensor = self.out_proj(self.out_norm(h))
         return out
@@ -269,7 +271,8 @@ class CausalAdaLNConvNet(nn.Module):
         c_ctx = self._encode_cond_step(cond_b1d, speaker_id, layer_buffers)
         h: torch.Tensor = self.in_proj(z_b1d) + c_ctx
         mod = self._build_mod(c_ctx, r_b1, tau_b1, speaker_id=speaker_id)
-        for idx, blk in enumerate(self.blocks):
+        for idx, blk_mod in enumerate(self.blocks):
+            blk = cast(_CausalAdaLNBlock, blk_mod)
             h, layer_buffers[idx] = blk.forward_step(h, mod, layer_buffers[idx])
         out: torch.Tensor = self.out_proj(self.out_norm(h))
         return out
