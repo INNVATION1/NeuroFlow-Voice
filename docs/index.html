@@ -154,17 +154,122 @@
     }
     td { color: var(--muted); }
     tr:last-child td { border-bottom: none; }
-    .slot-box {
-      border: 1px dashed #4a3f88;
-      background: rgba(20, 26, 48, 0.72);
+    .demo-banner {
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      background: linear-gradient(135deg, rgba(28, 36, 64, 0.85), rgba(16, 22, 44, 0.92));
       border-radius: 14px;
-      padding: 1.25rem;
+      padding: 1rem 1.2rem;
+      margin-bottom: 1.15rem;
+      font-size: 0.92rem;
+      color: var(--muted);
     }
-    .slot-meta {
+    .demo-banner strong { color: var(--text); }
+    .demo-list {
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+    .utt-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1.15rem 1.25rem;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+    }
+    .utt-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0.6rem;
+      margin-bottom: 0.65rem;
+      padding-bottom: 0.65rem;
+      border-bottom: 1px solid rgba(42, 55, 96, 0.75);
+    }
+    .utt-gt {
+      font-size: 1.12rem;
+      font-weight: 700;
+      color: var(--text);
+      margin: 0;
+    }
+    .utt-id {
       font-family: var(--mono);
-      font-size: 0.82rem;
+      font-size: 0.78rem;
+      color: var(--accent-2);
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      padding: 0.14rem 0.5rem;
+      border-radius: 999px;
+      margin-right: 0.5rem;
+      vertical-align: middle;
+    }
+    .utt-pill {
+      font-family: var(--mono);
+      font-size: 0.76rem;
+      font-weight: 600;
+      padding: 0.18rem 0.58rem;
+      border-radius: 999px;
+      border: 1px solid rgba(52, 211, 153, 0.35);
+      background: rgba(52, 211, 153, 0.1);
+      color: var(--good);
+    }
+    .utt-pill.warn {
+      border-color: rgba(251, 191, 36, 0.4);
+      background: rgba(251, 191, 36, 0.1);
       color: var(--warn);
+    }
+    .utt-transcript-row {
+      font-size: 0.86rem;
+      color: var(--muted);
+      margin: 0 0 0.85rem;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem 1.25rem;
+    }
+    .utt-transcript-row strong { color: #d7e3ff; }
+    .track-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 0.8rem;
+    }
+    .track-box {
+      background: rgba(12, 15, 29, 0.75);
+      border: 1px solid #263358;
+      border-radius: 10px;
+      padding: 0.75rem 0.85rem;
+    }
+    .track-box.male { border-top: 2px solid #38bdf8; }
+    .track-box.female { border-top: 2px solid #f472b6; }
+    .track-box.s1 { border-top: 2px solid #fbbf24; }
+    .track-label {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.45rem;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--text);
       margin-bottom: 0.45rem;
+      white-space: nowrap;
+    }
+    .track-dur {
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      color: var(--muted);
+      font-weight: 400;
+    }
+    .track-box audio {
+      width: 100%;
+      height: 36px;
+      display: block;
+      color-scheme: dark;
+    }
+    .track-note {
+      margin: 0.4rem 0 0;
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      color: var(--muted);
+      line-height: 1.45;
     }
     .diagram-frame {
       margin-top: 1.25rem;
@@ -221,10 +326,11 @@
       </div>
       <h1>NeuroFlow-Voice</h1>
       <p class="subtitle">
-        多头因果神经编码（<code>v3</code> 6L RoPE / <code>v4</code> 10 ms 三模态 8L <code>TriModalB2VFrontend</code>）× 被试无关 <code>45D SAPPI</code> &amp; 零步恒等密集残差 × 真人 40 说话人 <code>1-Step MeanFlow</code> 实时脑机语音基座，覆盖 45-Session 跨年漂移、11 被试 3D 跨脑迁移与 *Nature 2025* 37-Session <code>Brain-to-Voice 2025</code>。
+        多头因果神经编码（<code>v3</code> 6L RoPE / <code>v4</code> 10 ms 三模态 8L <code>TriModalB2VFrontend</code>）× 被试无关 <code>45D SAPPI</code> &amp; 零步恒等密集残差 × 真人 40 说话人 <code>1-Step MeanFlow</code> 实时脑机语音基座，覆盖 45-Session 跨年漂移、11 被试 3D 跨脑迁移与 <em>Nature 2025</em> 37-Session <code>Brain-to-Voice 2025</code>。
       </p>
       <div class="cta-row">
-        <a class="btn primary" href="https://github.com/INNVATION1/NeuroFlow-Voice" target="_blank" rel="noopener">GitHub 源码仓库</a>
+        <a class="btn primary" href="#v4-audio-demo">🔊 试听 v4 脑电合成语音 Demo</a>
+        <a class="btn" href="https://github.com/INNVATION1/NeuroFlow-Voice" target="_blank" rel="noopener">GitHub 源码仓库</a>
         <a class="btn" href="https://github.com/INNVATION1/NeuroFlow-Voice/blob/main/04_V4_BrainToVoice25_Evaluation_Report.md" target="_blank" rel="noopener">v4 最新评测白皮书</a>
         <a class="btn" href="https://github.com/INNVATION1/NeuroFlow-Voice/blob/main/00_Architecture_Spec.md" target="_blank" rel="noopener">架构与数学规格</a>
         <a class="btn" href="https://github.com/INNVATION1/NeuroFlow-Voice/blob/main/03_CrossSubject_And_HighIntelligibility_Report.md" target="_blank" rel="noopener">v3 跨脑/桥接白皮书</a>
@@ -232,6 +338,158 @@
         <a class="btn" href="https://github.com/INNVATION1/BCI-Research" target="_blank" rel="noopener">母仓：BCI-Research</a>
       </div>
     </header>
+
+    <section id="v4-audio-demo">
+      <h2>v4 实测脑电合成语音试听（T15 未见测试集 · 原文对照）</h2>
+      <div class="demo-banner">
+        <strong>全量无筛选连续试次展示（<code>utt00</code>–<code>utt04</code>）：</strong>
+        以下 5 句为 <em>Nature 2025</em> <code>T15 Brain-to-Voice 2025</code> 留出测试集（494 句，严格零未来前瞻）的<strong>前 5 条连续试次</strong>原始合成结果（未做挑选，如实包含 <code>utt01</code> 的单词替换错误与全部 <code>Mode S1-Dense</code> 直出对比）。同一段皮层内微电极神经活动同时展示：
+        ① <strong><code>Mode S2-v4</code> 男声（<code>#8297</code>）</strong>与 <strong>女声（<code>#4446</code>）</strong>（词边界流式 LM + 因果韵律 + <code>1-Step MeanFlow</code> 零重训音色热切换）；
+        ② <strong><code>Mode S1-Dense</code> ONNX 帧同步（<code>32.17 ms</code>）</strong>（0 ms 前瞻直出，忠实保留受试者原始构音障碍慢语速节律）。
+      </div>
+
+      <div class="demo-list">
+        <article class="utt-card">
+          <div class="utt-header">
+            <h3 class="utt-gt"><span class="utt-id">utt00</span>“My nurse is not good.”</h3>
+            <span class="utt-pill">S2 Text WER: 0% · Exact Match</span>
+          </div>
+          <p class="utt-transcript-row">
+            <span><strong>Mode S2-v4 流式词束解码：</strong><code>my nurse is not good</code></span>
+            <span><strong>第三方 Wav2Vec2 验听（女声）：</strong><code>MATNURSE IS NOT GOOD</code></span>
+          </p>
+          <div class="track-grid">
+            <div class="track-box male">
+              <div class="track-label"><span>Mode S2-v4 · 男声 #8297</span><span class="track-dur">1.25 s · 24 kHz</span></div>
+              <audio controls preload="metadata" src="assets/audio/v4/utt00_mode_s2_M.m4a"></audio>
+              <p class="track-note">词边界自然语速 · 1-Step MeanFlow 合成</p>
+            </div>
+            <div class="track-box female">
+              <div class="track-label"><span>Mode S2-v4 · 女声 #4446</span><span class="track-dur">1.25 s · 24 kHz</span></div>
+              <audio controls preload="metadata" src="assets/audio/v4/utt00_mode_s2_F.m4a"></audio>
+              <p class="track-note">同一段脑电零重训热切换女声音色</p>
+            </div>
+            <div class="track-box s1">
+              <div class="track-label"><span>Mode S1-Dense · 帧同步</span><span class="track-dur">9.99 s · 32 ms</span></div>
+              <audio controls preload="metadata" src="assets/audio/v4/utt00_mode_s1_dense_F.m4a"></audio>
+              <p class="track-note">0 ms 前瞻直出 · W2V2: "I NURSE IS A DO"</p>
+            </div>
+          </div>
+        </article>
+
+        <article class="utt-card">
+          <div class="utt-header">
+            <h3 class="utt-gt"><span class="utt-id">utt01</span>“Closer please.”</h3>
+            <span class="utt-pill warn">Honest Error Case · 1-Word Sub</span>
+          </div>
+          <p class="utt-transcript-row">
+            <span><strong>Mode S2-v4 流式词束解码：</strong><code>classes please</code></span>
+            <span><strong>第三方 Wav2Vec2 验听（女声）：</strong><code>PLASIS PLEASE</code></span>
+          </p>
+          <div class="track-grid">
+            <div class="track-box male">
+              <div class="track-label"><span>Mode S2-v4 · 男声 #8297</span><span class="track-dur">1.00 s · 24 kHz</span></div>
+              <audio controls preload="metadata" src="assets/audio/v4/utt01_mode_s2_M.m4a"></audio>
+              <p class="track-note">诚实呈现近音词替换（Closer → classes）</p>
+            </div>
+            <div class="track-box female">
+              <div class="track-label"><span>Mode S2-v4 · 女声 #4446</span><span class="track-dur">1.00 s · 24 kHz</span></div>
+              <audio controls preload="metadata" src="assets/audio/v4/utt01_mode_s2_F.m4a"></audio>
+              <p class="track-note">同一段脑电零重训热切换女声音色</p>
+            </div>
+            <div class="track-box s1">
+              <div class="track-label"><span>Mode S1-Dense · 帧同步</span><span class="track-dur">5.28 s · 32 ms</span></div>
+              <audio controls preload="metadata" src="assets/audio/v4/utt01_mode_s1_dense_F.m4a"></audio>
+              <p class="track-note">0 ms 前瞻直出 · W2V2: "AH SE ALI"</p>
+            </div>
+          </div>
+        </article>
+
+        <article class="utt-card">
+          <div class="utt-header">
+            <h3 class="utt-gt"><span class="utt-id">utt02</span>“Tell my family I am not comfortable.”</h3>
+            <span class="utt-pill">S2 Text WER: 0% · Long Sentence (7 Words)</span>
+          </div>
+          <p class="utt-transcript-row">
+            <span><strong>Mode S2-v4 流式词束解码：</strong><code>tell my family i am not comfortable</code></span>
+            <span><strong>第三方 Wav2Vec2 验听（女声）：</strong><code>KILL MY FAMILY I AM NOT COMFORTABLE</code></span>
+          </p>
+          <div class="track-grid">
+            <div class="track-box male">
+              <div class="track-label"><span>Mode S2-v4 · 男声 #8297</span><span class="track-dur">2.33 s · 24 kHz</span></div>
+              <audio controls preload="metadata" src="assets/audio/v4/utt02_mode_s2_M.m4a"></audio>
+              <p class="track-note">7 词临床长句自然韵律连贯发声</p>
+            </div>
+            <div class="track-box female">
+              <div class="track-label"><span>Mode S2-v4 · 女声 #4446</span><span class="track-dur">2.33 s · 24 kHz</span></div>
+              <audio controls preload="metadata" src="assets/audio/v4/utt02_mode_s2_F.m4a"></audio>
+              <p class="track-note">同一段脑电零重训热切换女声音色</p>
+            </div>
+            <div class="track-box s1">
+              <div class="track-label"><span>Mode S1-Dense · 帧同步</span><span class="track-dur">13.76 s · 32 ms</span></div>
+              <audio controls preload="metadata" src="assets/audio/v4/utt02_mode_s1_dense_F.m4a"></audio>
+              <p class="track-note">0 ms 前瞻直出 · 原始 13.8 s 慢语速试次</p>
+            </div>
+          </div>
+        </article>
+
+        <article class="utt-card">
+          <div class="utt-header">
+            <h3 class="utt-gt"><span class="utt-id">utt03</span>“You feel good.”</h3>
+            <span class="utt-pill">S2 Text WER: 0% · Exact Match</span>
+          </div>
+          <p class="utt-transcript-row">
+            <span><strong>Mode S2-v4 流式词束解码：</strong><code>you feel good</code></span>
+            <span><strong>第三方 Wav2Vec2 验听（女声）：</strong><code>YOU FEEL A GOOD</code></span>
+          </p>
+          <div class="track-grid">
+            <div class="track-box male">
+              <div class="track-label"><span>Mode S2-v4 · 男声 #8297</span><span class="track-dur">0.82 s · 24 kHz</span></div>
+              <audio controls preload="metadata" src="assets/audio/v4/utt03_mode_s2_M.m4a"></audio>
+              <p class="track-note">短句自然语调与清辅音 /f/ 清晰还原</p>
+            </div>
+            <div class="track-box female">
+              <div class="track-label"><span>Mode S2-v4 · 女声 #4446</span><span class="track-dur">0.82 s · 24 kHz</span></div>
+              <audio controls preload="metadata" src="assets/audio/v4/utt03_mode_s2_F.m4a"></audio>
+              <p class="track-note">同一段脑电零重训热切换女声音色</p>
+            </div>
+            <div class="track-box s1">
+              <div class="track-label"><span>Mode S1-Dense · 帧同步</span><span class="track-dur">6.56 s · 32 ms</span></div>
+              <audio controls preload="metadata" src="assets/audio/v4/utt03_mode_s1_dense_F.m4a"></audio>
+              <p class="track-note">0 ms 前瞻直出 · W2V2: "YE PFAEL PO"</p>
+            </div>
+          </div>
+        </article>
+
+        <article class="utt-card">
+          <div class="utt-header">
+            <h3 class="utt-gt"><span class="utt-id">utt04</span>“What do you tell my nurse?”</h3>
+            <span class="utt-pill">S2 Text WER: 0% · Female W2V2 WER: 0%</span>
+          </div>
+          <p class="utt-transcript-row">
+            <span><strong>Mode S2-v4 流式词束解码：</strong><code>what do you tell my nurse</code></span>
+            <span><strong>第三方 Wav2Vec2 验听（女声）：</strong><code>WHAT DO YOU TELL MY NURSE</code></span>
+          </p>
+          <div class="track-grid">
+            <div class="track-box male">
+              <div class="track-label"><span>Mode S2-v4 · 男声 #8297</span><span class="track-dur">1.46 s · 24 kHz</span></div>
+              <audio controls preload="metadata" src="assets/audio/v4/utt04_mode_s2_M.m4a"></audio>
+              <p class="track-note">疑问句全词准确，高自然度真人男声</p>
+            </div>
+            <div class="track-box female">
+              <div class="track-label"><span>Mode S2-v4 · 女声 #4446</span><span class="track-dur">1.46 s · 24 kHz</span></div>
+              <audio controls preload="metadata" src="assets/audio/v4/utt04_mode_s2_F.m4a"></audio>
+              <p class="track-note">第三方 Wav2Vec2 声学识别 0% WER 全对</p>
+            </div>
+            <div class="track-box s1">
+              <div class="track-label"><span>Mode S1-Dense · 帧同步</span><span class="track-dur">10.95 s · 32 ms</span></div>
+              <audio controls preload="metadata" src="assets/audio/v4/utt04_mode_s1_dense_F.m4a"></audio>
+              <p class="track-note">可清晰听到受试者逐词慢速节奏 · W2V2: "WELL O YOU ELL MI MERERS"</p>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
 
     <section>
       <h2>四层全解耦实时语音基座架构</h2>
@@ -321,30 +579,6 @@
     </section>
 
     <section>
-      <h2>交互式盲听对比展示区（静态托管基础设施就绪）</h2>
-      <div class="slot-box">
-        <div class="slot-meta">STATUS: GitHub Pages 部署管线已就绪 · 静态资源槽位：docs/assets/audio/</div>
-        <p style="margin:0 0 0.85rem; color: var(--muted);">
-          仓库内 <code>scripts/build_interactive_showcase_html.py</code> 可从本地评测产物动态生成完整盲听页；本静态站点已完成 GitHub Actions 发布配置，后续可将精选 <code>.mp3</code> / <code>.ogg</code> 对比试听句放入 <code>docs/assets/audio/</code> 并挂载至下方对比卡片：
-        </p>
-        <div class="grid">
-          <div class="card">
-            <h3>对比组 A · v2 vs. v3 端到端</h3>
-            <p>规则方波 SAPPI + 二元词典（v2）vs. 学习因果韵律 + 流式束搜索 LM（v3）。</p>
-          </div>
-          <div class="card">
-            <h3>对比组 B · Space A vs. Space B</h3>
-            <p><code>Vocos 100-bin Mel @ 50 Hz</code> 与 <code>Kyutai Mimi 64D @ 12.5 Hz</code> 双流形 1-Step 生成音色对比。</p>
-          </div>
-          <div class="card">
-            <h3>对比组 C · 音色热切换 &amp; 漂移校准</h3>
-            <p>同一段脑电零重训切换真人女声（<code>#4446</code>）/ 男声（<code>#8297</code>）与 50 句跨月自愈对比。</p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section>
       <h2>本地 1 分钟零数据自检</h2>
       <pre>git clone https://github.com/INNVATION1/NeuroFlow-Voice.git
 cd NeuroFlow-Voice
@@ -358,5 +592,18 @@ uv pip install --python .venv/bin/python -e ".[dev]"
       <span>Code: MIT License · Docs: CC BY-NC-SA 4.0</span>
     </footer>
   </main>
+  <script>
+    // Ensure only one audio sample plays at a time during side-by-side peer listening.
+    const audioEls = Array.from(document.querySelectorAll("audio"));
+    audioEls.forEach((el) => {
+      el.addEventListener("play", () => {
+        audioEls.forEach((other) => {
+          if (other !== el && !other.paused) {
+            other.pause();
+          }
+        });
+      });
+    });
+  </script>
 </body>
 </html>

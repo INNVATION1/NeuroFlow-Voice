@@ -6,6 +6,7 @@
 > * 第二代纵向与声学先验报告（`v2 · F4–F6`）：[02_Longitudinal_And_AudioPrior_Report.md](./02_Longitudinal_And_AudioPrior_Report.md)
 > * 第三代高懂度桥接与 11 被试跨脑基座报告（`v3 · Route 1 + Phase 3`）：[03_CrossSubject_And_HighIntelligibility_Report.md](./03_CrossSubject_And_HighIntelligibility_Report.md)
 > * 项目快速上手指南：[README.md](./README.md)
+> * 🔊 **在线实测音频试听页（`utt00–utt04` 原文对照 × 三轨对比）**：[NeuroFlow-Voice Live Audio Demo](https://innvation1.github.io/NeuroFlow-Voice/#v4-audio-demo)
 
 ---
 

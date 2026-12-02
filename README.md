@@ -10,6 +10,7 @@
 * 🚀 第二代（`v2 · Option A · F4–F6`）真人 40 说话人声学底座 × 45-Session 纵向预训练白皮书：[02_Longitudinal_And_AudioPrior_Report.md](./02_Longitudinal_And_AudioPrior_Report.md)
 * 🏆 第三代（`v3 · Route 1 + Phase 3`）高可懂度因果韵律-词束桥接 × 11 被试 3D 空间核跨脑基座白皮书：[03_CrossSubject_And_HighIntelligibility_Report.md](./03_CrossSubject_And_HighIntelligibility_Report.md)
 * ⚡ 第四代（`v4 · F8–F11`）*Nature 2025* `T15 Brain-to-Voice 2025`（`10 ms`）三模态编码 × 零步恒等密集 `1-Step MeanFlow` 白皮书：[04_V4_BrainToVoice25_Evaluation_Report.md](./04_V4_BrainToVoice25_Evaluation_Report.md)
+* 🔊 **在线试听 v4 实测脑电合成语音（原文对照 × 男女声热切换 × 32.17 ms 帧同步）**：[NeuroFlow-Voice Live Demo Pages](https://innvation1.github.io/NeuroFlow-Voice/#v4-audio-demo)
 
 > 🔗 **系列开源仓库矩阵导航（Ecosystem Cross-Links）**：
 > * 📚 **全栈理论与实验母仓**：[BCI-Research（面向 EE + SWE 的 12 周脑机接口从零入门课程库）](https://github.com/INNVATION1/BCI-Research)（本项目亦以 `git subtree` 方式同步维护于母仓 `Project_NeuroFlow_Voice/` 子目录）
