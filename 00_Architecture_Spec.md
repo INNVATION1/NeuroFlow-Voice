@@ -1,5 +1,5 @@
-# NeuroFlow-Voice 系统架构设计说明书（v1.0）
-## —— 多头因果神经编码 × 少步/一步帧级因果条件流匹配（Vocos Mel & Kyutai Mimi 双空间）实时脑机语音合成系统
+# NeuroFlow-Voice 系统架构设计说明书（v1 → v4）
+## —— 多头因果神经编码 × 45D SAPPI / 密集残差 × 1-Step MeanFlow（Vocos Mel & Kyutai Mimi 双空间）实时脑机语音合成系统
 
 > **项目定位**：面向 `< 50 ms` 延迟听觉反馈（DAF）红线的下一代端到端流式脑机语音假体独立工程  
 > **核心科学命题**：在严格零未来前瞻（Zero Future Lookahead）约束下，融合 **Brain2voice 2.0 多任务语义锚定前端** 与 **少步/一步帧级因果条件流匹配后端（Frame-Causal OT-CFM & 1-Step MeanFlow）**，并在统一前端下正面横评 **Space A（`Vocos 24 kHz 100-bin Log-Mel`）** 与 **Space B（`Kyutai Mimi 24 kHz 12.5 Hz 全因果神经 Codec 连续潜空间`）**。
@@ -18,7 +18,7 @@
 
 ## 二、总体四层因果流式架构（Dual-Space × Multi-Step/One-Step Matrix）
 
-![NeuroFlow-Voice v3 四层解耦流式模型架构](./docs/assets/neuroflow_architecture.svg)
+![NeuroFlow-Voice v1–v4 端到端因果流式模型架构](./docs/assets/neuroflow_architecture.svg)
 
 <details>
 <summary>📐 点击展开文本版 Mermaid 架构图（可编辑源码对照）</summary>
@@ -94,11 +94,11 @@ flowchart LR
 
 ---
 
-## 四、整体四阶段解耦训练与校准流程（Phase 1 → Phase 2 → v3 Route 1 → Phase 3）
+## 四、整体解耦训练与校准流程（Phase 1 → Phase 2 → v3 Route 1 → Phase 3 → v4）
 
-为了兼顾**真人多说话人声学保真度**、**跨月神经信号漂移鲁棒性**与**跨被试/跨模态零重训迁移能力**，`NeuroFlow-Voice` 采用严格解耦的四阶段渐进式训练与冻结策略：
+为了兼顾**真人多说话人声学保真度**、**跨月神经信号漂移鲁棒性**、**跨被试/跨模态零重训迁移能力**与 **`10 ms` 级高时空精度声学合成**，`NeuroFlow-Voice` 采用严格解耦的渐进式训练与冻结策略：
 
-![NeuroFlow-Voice 四阶段解耦训练与跨脑迁移流程图](./docs/assets/neuroflow_training_pipeline.svg)
+![NeuroFlow-Voice 全阶段解耦训练与跨脑迁移流程图](./docs/assets/neuroflow_training_pipeline.svg)
 
 ### 4.1 Phase 1：真人多说话人 `1-Step MeanFlow` 声学先验底座（训练后永久冻结）
 * **数据与特征构建**（[`libritts_sappi.py`](./src/neuroflow/acoustic_prior/libritts_sappi.py)）：在 `LibriTTS-R` `25.00 小时`（`19,664` 句、40 位平衡男女说话人）上，通过 `20 ms` MAP 声学变点对齐构造标准 `45D SAPPI` 输入，并注入 `25%` 构音障碍慢语速增强（长塞音自动衰减至静音以消除连续嘶声），同步生成 Space A（`Vocos 100-bin Log-Mel @ 50 Hz`）与 Space B（`Kyutai Mimi 64D` 仅训练集 SVD 正交白化流形 `@ 12.5 Hz`）零 Pickle `numpy.memmap` 分片缓存。
@@ -118,6 +118,10 @@ flowchart LR
 ### 4.4 v3 Phase 3：11 被试（`3D-sEEG` + `T15`）跨脑空间核基础模型
 * **统一 3D 皮层连续核**（[`readin_adapters.py`](./src/neuroflow/frontend/readin_adapters.py) · [`train_phase3_foundation.py`](./src/neuroflow/cross_subject/train_phase3_foundation.py)）：将 10 位 `Dutch-iBIDS` `3D-sEEG` 人类受试者与 `T15` 256 导微电极纳入统一 `PerceiverCoordReadIn`（3D 傅里叶坐标核 + 模态/个体嵌入 + $\sqrt{N_{\text{ch}}/32}$ 密度归一化）与共享 6 层 RoPE 因果主干联合预训练。
 * **零样本与极少样本新大脑迁移**：在留一未见人脑 `sub-03` 上实现纯 3D 坐标 0 样本直推（`VAD AUROC = 0.755`，全段 `MCD = 1.65 dB`）；仅微调 **`< 0.25%` 参数**（较单被试从零训练节省 `183–186×` 参数）即全面超越单被试基线，并零重训直连冻结 Phase 1 `1-Step MeanFlow` 实现 `< 39 ms` 实时发声。
+
+### 4.5 v4 演进：`T15 Brain-to-Voice 2025`（`10 ms`）三模态编码 × 零步恒等密集流匹配（`F8–F11`）
+* **三时钟多任务前端**（[`trimodal_frontend.py`](./src/neuroflow/v4_b2v/trimodal_frontend.py) · [`rvq_tokenizer.py`](./src/neuroflow/v4_b2v/rvq_tokenizer.py)）：面向 *Nature 2025* `T15 Brain-to-Voice 2025` 全量 37 Session（`100 Hz / 10 ms`），以 8 层 `d_model=512` `TriModalB2VFrontend` 沿 `100 Hz -> 50 Hz -> 12.5 Hz` 联合监督 `20D` LPCNet 声学特征、`4 × 256` 离散残差量化（RVQ）码本、`12.5 Hz CTC + 50 Hz` 帧级音素与 `Masked Neural Span SSL`（未见测试集 `Raw PER 14.27%`、`pitch_r = 0.7156`、`voicing_r = 0.8117`）。
+* **零步位级恒等密集残差流匹配与全静态 ONNX 导出**（[`dense_prior_meanflow.py`](./src/neuroflow/v4_b2v/dense_prior_meanflow.py) · [`onnx_export.py`](./src/neuroflow/v4_b2v/onnx_export.py)）：将 Phase 1 40 说话人 `1-Step MeanFlow` 条件投影扩展至 `45D SAPPI + 128D` 零初始化密集因果残差，微调前严格保持 `< 1e-6` 位级恒等，导出全静态单步 `ONNX` 后 `Mode S1-Dense` 实现 **`32.17 ms`** 端到端闭环；`Mode S2-v4` 达成 **`8.18%` 流式文本 WER** 与 **`26.64%` 真人男声 / `35.71%` 女声 `Wav2Vec2 WER`**，未见留出日 `t15_day195`（`305` 试次）25 句（`13.69 s`）校准即降至 **`14.07% PER`**（完整评测见 [04_V4_BrainToVoice25_Evaluation_Report.md](./04_V4_BrainToVoice25_Evaluation_Report.md)）。
 
 ---
 

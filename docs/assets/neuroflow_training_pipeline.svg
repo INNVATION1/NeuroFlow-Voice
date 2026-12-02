@@ -1,13 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 920" width="1600" height="920" role="img" aria-label="NeuroFlow-Voice 4-Stage Decoupled Training and Adaptation Pipeline">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1180" width="1600" height="1180" role="img" aria-label="NeuroFlow-Voice Full-Stage Decoupled Training and Adaptation Pipeline (v1 to v4)">
   <defs>
     <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0%" stop-color="#0b1020" />
       <stop offset="55%" stop-color="#0f172a" />
-      <stop offset="100%" stop-color="#17142e" />
+      <stop offset="100%" stop-color="#1b1230" />
     </linearGradient>
     <linearGradient id="headerGrad" x1="0" y1="0" x2="1" y2="0">
       <stop offset="0%" stop-color="#17203d" />
-      <stop offset="100%" stop-color="#22193f" />
+      <stop offset="100%" stop-color="#2a163c" />
+    </linearGradient>
+    <linearGradient id="v4Grad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#1d1333" />
+      <stop offset="100%" stop-color="#141831" />
     </linearGradient>
     <pattern id="gridPat" width="32" height="32" patternUnits="userSpaceOnUse">
       <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#1e293b" stroke-width="0.7" opacity="0.55" />
@@ -24,29 +28,33 @@
     <marker id="arrGreen" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#34d399" />
     </marker>
+    <marker id="arrPink" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#f472b6" />
+    </marker>
     <style>
       .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
       .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
-      .title { font-size: 26px; font-weight: 700; fill: #f8fafc; letter-spacing: -0.3px; }
-      .subtitle { font-size: 13.2px; fill: #94a3b8; }
+      .title { font-size: 25px; font-weight: 700; fill: #f8fafc; letter-spacing: -0.3px; }
+      .subtitle { font-size: 13px; fill: #94a3b8; }
       .pill { font-size: 11px; font-weight: 600; }
       .p-tag { font-size: 11px; font-weight: 700; letter-spacing: 0.6px; }
       .p-title { font-size: 16px; font-weight: 700; fill: #f8fafc; }
       .card-title { font-size: 13px; font-weight: 700; }
-      .body { font-size: 11.8px; fill: #cbd5e1; }
-      .muted { font-size: 10.8px; fill: #94a3b8; }
-      .dim { font-size: 10.8px; fill: #7dd3fc; }
+      .body { font-size: 11.7px; fill: #cbd5e1; }
+      .muted { font-size: 10.7px; fill: #94a3b8; }
+      .dim { font-size: 10.7px; fill: #7dd3fc; }
+      .pink { font-size: 10.7px; fill: #f9a8d4; }
     </style>
   </defs>
 
   <!-- Canvas -->
-  <rect width="1600" height="920" rx="16" fill="url(#bgGrad)" />
-  <rect width="1600" height="920" rx="16" fill="url(#gridPat)" />
+  <rect width="1600" height="1180" rx="16" fill="url(#bgGrad)" />
+  <rect width="1600" height="1180" rx="16" fill="url(#gridPat)" />
 
   <!-- Header Banner -->
   <rect x="28" y="24" width="1544" height="92" rx="14" fill="url(#headerGrad)" stroke="#334155" stroke-width="1.4" />
-  <text x="52" y="60" class="sans title">NeuroFlow-Voice · 4-Stage Decoupled Training &amp; Adaptation Pipeline</text>
-  <text x="52" y="88" class="sans subtitle">Acoustic Prior (40 Speakers) -&gt; Longitudinal SSL (45 Sessions) -&gt; Zero-Retrain Intelligibility Bridge -&gt; 11-Subject 3D Foundation</text>
+  <text x="52" y="60" class="sans title">NeuroFlow-Voice · Full-Stage Decoupled Training &amp; Adaptation Pipeline (v1 → v4)</text>
+  <text x="52" y="88" class="sans subtitle">Acoustic Prior (40 Spk) -&gt; Longitudinal SSL (45 Sess) -&gt; v3 Intelligibility &amp; 3D Cross-Brain -&gt; v4 10 ms Tri-Modal Dense MeanFlow</text>
 
   <!-- Status Legend Pills -->
   <rect x="1034" y="46" width="156" height="36" rx="18" fill="#451a03" stroke="#f59e0b" stroke-width="1.2" />
@@ -59,200 +67,226 @@
   <text x="1475" y="68" text-anchor="middle" class="sans pill" fill="#a7f3d0">[PLUG] Zero-Retrain</text>
 
   <!-- ==================== PHASE 1 (TOP LEFT) ==================== -->
-  <rect x="28" y="138" width="750" height="340" rx="14" fill="#11172d" stroke="#a78bfa" stroke-width="1.6" />
+  <rect x="28" y="138" width="750" height="328" rx="14" fill="#11172d" stroke="#a78bfa" stroke-width="1.6" />
   <text x="48" y="166" class="mono p-tag" fill="#c4b5fd">PHASE 1 · MULTI-SPEAKER ACOUSTIC PRIOR</text>
-  <text x="48" y="192" class="sans p-title">LibriTTS-R 25h (40 Speakers) -&gt; Frozen 1-Step MeanFlow</text>
+  <text x="48" y="191" class="sans p-title">LibriTTS-R 25h (40 Speakers) -&gt; Frozen 1-Step MeanFlow</text>
   <rect x="540" y="148" width="220" height="28" rx="14" fill="#2e1065" stroke="#a78bfa" stroke-width="1" />
   <text x="650" y="166" text-anchor="middle" class="mono pill" fill="#e9d5ff">run_phase1_audio_prior.py</text>
 
-  <!-- P1 Step 1 -->
-  <rect x="46" y="212" width="222" height="190" rx="10" fill="#171b38" stroke="#6366f1" stroke-width="1.2" />
-  <text x="60" y="236" class="sans card-title" fill="#a5b4fc">1. Audio -&gt; 45D SAPPI</text>
-  <line x1="60" y1="246" x2="254" y2="246" stroke="#2d325a" stroke-width="1" />
-  <text x="60" y="268" class="sans body">• 25.0h, 19,664 utterances</text>
-  <text x="60" y="288" class="sans body">• 20 ms MAP phoneme align</text>
-  <text x="60" y="308" class="sans body">• 25% dysarthric slow-speech</text>
-  <text x="60" y="328" class="muted">  stop-decay augmentation</text>
-  <text x="60" y="352" class="sans body">• Dual targets (24 kHz):</text>
-  <text x="60" y="372" class="mono dim">  Space A (Mel) / Space B (64D)</text>
-  <text x="60" y="392" class="mono muted">  Zero-pickle memmap shards</text>
+  <rect x="46" y="210" width="222" height="182" rx="10" fill="#171b38" stroke="#6366f1" stroke-width="1.2" />
+  <text x="60" y="233" class="sans card-title" fill="#a5b4fc">1. Audio -&gt; 45D SAPPI</text>
+  <line x1="60" y1="243" x2="254" y2="243" stroke="#2d325a" stroke-width="1" />
+  <text x="60" y="264" class="sans body">• 25.0h, 19,664 utterances</text>
+  <text x="60" y="283" class="sans body">• 20 ms MAP phoneme align</text>
+  <text x="60" y="302" class="sans body">• 25% dysarthric slow-speech</text>
+  <text x="60" y="320" class="muted">  stop-decay augmentation</text>
+  <text x="60" y="344" class="mono dim">Space A (Mel) / Space B (64D)</text>
+  <text x="60" y="366" class="mono muted">Zero-pickle memmap shards</text>
 
-  <!-- P1 Step 2 -->
-  <rect x="288" y="212" width="234" height="190" rx="10" fill="#1c193d" stroke="#8b5cf6" stroke-width="1.2" />
-  <text x="302" y="236" class="sans card-title" fill="#c4b5fd">2. Teacher -&gt; 1-Step Distill</text>
-  <line x1="302" y1="246" x2="508" y2="246" stroke="#382e69" stroke-width="1" />
-  <text x="302" y="268" class="sans body">• [TRAIN] OT-CFM Teacher</text>
-  <text x="302" y="288" class="sans body">• [TRAIN] 1-Step MeanFlow</text>
-  <text x="302" y="308" class="muted">  Bounded x̂₁ endpoint + CFG</text>
-  <text x="302" y="328" class="sans body">• 40-Speaker AdaLN-Zero</text>
-  <text x="302" y="348" class="sans body">• Spectral tilt + temporal</text>
-  <text x="302" y="368" class="muted">  modulation gradient loss</text>
-  <text x="302" y="392" class="mono dim">L1 vs OT-CFM vs MeanFlow</text>
+  <rect x="288" y="210" width="234" height="182" rx="10" fill="#1c193d" stroke="#8b5cf6" stroke-width="1.2" />
+  <text x="302" y="233" class="sans card-title" fill="#c4b5fd">2. Teacher -&gt; 1-Step Distill</text>
+  <line x1="302" y1="243" x2="508" y2="243" stroke="#382e69" stroke-width="1" />
+  <text x="302" y="264" class="sans body">• [TRAIN] OT-CFM Teacher</text>
+  <text x="302" y="283" class="sans body">• [TRAIN] 1-Step MeanFlow</text>
+  <text x="302" y="302" class="muted">  Bounded x̂₁ endpoint + CFG</text>
+  <text x="302" y="322" class="sans body">• 40-Speaker AdaLN-Zero</text>
+  <text x="302" y="342" class="sans body">• Spectral tilt + mod loss</text>
+  <text x="302" y="366" class="mono dim">L1 vs OT-CFM vs MeanFlow</text>
 
-  <!-- P1 Step 3 -->
-  <rect x="542" y="212" width="218" height="190" rx="10" fill="#1b1536" stroke="#a78bfa" stroke-width="1.4" />
-  <text x="556" y="236" class="sans card-title" fill="#ddd6fe">3. Verified &amp; Locked</text>
-  <line x1="556" y1="246" x2="746" y2="246" stroke="#3c2d6b" stroke-width="1" />
-  <text x="556" y="270" class="mono dim">MCD_oracle = 2.97 dB</text>
-  <text x="556" y="292" class="mono dim">MCD_human  = 3.66 dB</text>
-  <text x="556" y="314" class="mono dim">Female #4446 WER: 5.56%</text>
-  <text x="556" y="336" class="mono dim">Male   #8297 WER: 6.75%</text>
-  <rect x="556" y="354" width="190" height="36" rx="7" fill="#312e81" stroke="#818cf8" stroke-width="1" />
-  <text x="651" y="376" text-anchor="middle" class="sans pill" fill="#e0e7ff">[FROZEN] Forever</text>
+  <rect x="542" y="210" width="218" height="182" rx="10" fill="#1b1536" stroke="#a78bfa" stroke-width="1.4" />
+  <text x="556" y="233" class="sans card-title" fill="#ddd6fe">3. Verified &amp; Locked</text>
+  <line x1="556" y1="243" x2="746" y2="243" stroke="#3c2d6b" stroke-width="1" />
+  <text x="556" y="266" class="mono dim">MCD_oracle = 2.94-2.97 dB</text>
+  <text x="556" y="286" class="mono dim">MCD_human  = 3.64-3.66 dB</text>
+  <text x="556" y="306" class="mono dim">Female #4446 WER: 5.56%</text>
+  <text x="556" y="326" class="mono dim">Male   #8297 WER: 6.75%</text>
+  <rect x="556" y="344" width="190" height="34" rx="7" fill="#312e81" stroke="#818cf8" stroke-width="1" />
+  <text x="651" y="366" text-anchor="middle" class="sans pill" fill="#e0e7ff">[FROZEN] Anchor</text>
 
-  <!-- P1 Internal Arrows -->
-  <path d="M 268 307 L 286 307" fill="none" stroke="#a78bfa" stroke-width="2" marker-end="url(#arrPurple)" />
-  <path d="M 522 307 L 540 307" fill="none" stroke="#a78bfa" stroke-width="2" marker-end="url(#arrPurple)" />
+  <path d="M 268 301 L 286 301" fill="none" stroke="#a78bfa" stroke-width="2" marker-end="url(#arrPurple)" />
+  <path d="M 522 301 L 540 301" fill="none" stroke="#a78bfa" stroke-width="2" marker-end="url(#arrPurple)" />
 
-  <!-- P1 Bottom Tag -->
-  <rect x="46" y="418" width="714" height="44" rx="8" fill="#0d1226" stroke="#334155" stroke-width="1" />
-  <text x="64" y="445" class="sans body">Output Artifact: Subject-invariant <tspan class="mono" fill="#ddd6fe">45D SAPPI -&gt; 24 kHz Voice</tspan> decoder reused zero-retrain across ALL neural stages.</text>
+  <rect x="46" y="408" width="714" height="42" rx="8" fill="#0d1226" stroke="#334155" stroke-width="1" />
+  <text x="64" y="434" class="sans body">Output: Subject-invariant <tspan class="mono" fill="#ddd6fe">45D SAPPI -&gt; 24 kHz Voice</tspan> prior reused zero-retrain in v2/v3 &amp; anchored in v4.</text>
 
   <!-- ==================== PHASE 2 (TOP RIGHT) ==================== -->
-  <rect x="822" y="138" width="750" height="340" rx="14" fill="#111a2e" stroke="#38bdf8" stroke-width="1.6" />
+  <rect x="822" y="138" width="750" height="328" rx="14" fill="#111a2e" stroke="#38bdf8" stroke-width="1.6" />
   <text x="842" y="166" class="mono p-tag" fill="#38bdf8">PHASE 2 · LONGITUDINAL NEURAL FOUNDATION</text>
-  <text x="842" y="192" class="sans p-title">B2T25 (T15 · 45 Sessions / 16 Months) -&gt; Neural Backbone</text>
+  <text x="842" y="191" class="sans p-title">B2T25 (T15 · 45 Sessions / 16 Months) -&gt; Neural Backbone</text>
   <rect x="1272" y="148" width="282" height="28" rx="14" fill="#0c4a6e" stroke="#38bdf8" stroke-width="1" />
   <text x="1413" y="166" text-anchor="middle" class="mono pill" fill="#bae6fd">run_phase2_longitudinal_and_bridge.py</text>
 
-  <!-- P2 Step 2A -->
-  <rect x="840" y="212" width="218" height="190" rx="10" fill="#15233d" stroke="#0284c7" stroke-width="1.2" />
-  <text x="854" y="236" class="sans card-title" fill="#7dd3fc">2A. Unsupervised SSL</text>
-  <line x1="854" y1="246" x2="1044" y2="246" stroke="#223b5e" stroke-width="1" />
-  <text x="854" y="268" class="sans body">• 40 core sessions (728 val)</text>
-  <text x="854" y="288" class="sans body">• [TRAIN] Read-In + 6L RoPE</text>
-  <text x="854" y="308" class="sans body">• Masked Neural Span SSL</text>
-  <text x="854" y="328" class="muted">  (18% mask, span len=3)</text>
-  <text x="854" y="352" class="sans body">• FP32 + muP + AdamW</text>
-  <text x="854" y="376" class="mono dim">Learns cortical dynamics</text>
+  <rect x="840" y="210" width="218" height="182" rx="10" fill="#15233d" stroke="#0284c7" stroke-width="1.2" />
+  <text x="854" y="233" class="sans card-title" fill="#7dd3fc">2A. Unsupervised SSL</text>
+  <line x1="854" y1="243" x2="1044" y2="243" stroke="#223b5e" stroke-width="1" />
+  <text x="854" y="264" class="sans body">• 40 core sessions (728 val)</text>
+  <text x="854" y="283" class="sans body">• [TRAIN] Read-In + 6L RoPE</text>
+  <text x="854" y="302" class="sans body">• Masked Neural Span SSL</text>
+  <text x="854" y="320" class="muted">  (18% mask, span len=3)</text>
+  <text x="854" y="344" class="sans body">• FP32 + muP + AdamW</text>
+  <text x="854" y="366" class="mono dim">Learns cortical dynamics</text>
 
-  <!-- P2 Step 2B -->
-  <rect x="1078" y="212" width="226" height="190" rx="10" fill="#15233d" stroke="#38bdf8" stroke-width="1.2" />
-  <text x="1092" y="236" class="sans card-title" fill="#38bdf8">2B. Multi-Task Decoder</text>
-  <line x1="1092" y1="246" x2="1290" y2="246" stroke="#223b5e" stroke-width="1" />
-  <text x="1092" y="268" class="sans body">• [TRAIN] CTC (41 phn) + CE</text>
-  <text x="1092" y="288" class="sans body">• [TRAIN] 3D Prosody Head</text>
-  <text x="1092" y="308" class="sans body">• [FROZEN] Phase 1 MeanFlow</text>
-  <text x="1092" y="334" class="mono dim">6-Sess PER: 18.72%</text>
-  <text x="1092" y="354" class="mono dim">40-Sess no-SSL: 16.03%</text>
-  <text x="1092" y="374" class="mono dim">40-Sess + SSL: 14.04%</text>
+  <rect x="1078" y="210" width="226" height="182" rx="10" fill="#15233d" stroke="#38bdf8" stroke-width="1.2" />
+  <text x="1092" y="233" class="sans card-title" fill="#38bdf8">2B. Multi-Task Decoder</text>
+  <line x1="1092" y1="243" x2="1290" y2="243" stroke="#223b5e" stroke-width="1" />
+  <text x="1092" y="264" class="sans body">• [TRAIN] CTC (41 phn) + CE</text>
+  <text x="1092" y="283" class="sans body">• [TRAIN] 3D Prosody Head</text>
+  <text x="1092" y="302" class="sans body">• [FROZEN] Phase 1 MeanFlow</text>
+  <text x="1092" y="328" class="mono dim">6-Sess PER: 18.72%</text>
+  <text x="1092" y="347" class="mono dim">40-Sess + SSL: 14.04%</text>
+  <text x="1092" y="366" class="mono muted">Colab 6-Sess sub: 13.22%</text>
 
-  <!-- P2 Step 2C -->
-  <rect x="1324" y="212" width="230" height="190" rx="10" fill="#15233d" stroke="#34d399" stroke-width="1.2" />
-  <text x="1338" y="236" class="sans card-title" fill="#6ee7b7">2C. 5-Month Drift Calib</text>
-  <line x1="1338" y1="246" x2="1540" y2="246" stroke="#223b5e" stroke-width="1" />
-  <text x="1338" y="268" class="sans body">• 5 unseen future months</text>
-  <text x="1338" y="288" class="muted">  (5.5-8.5 mo later gap)</text>
-  <text x="1338" y="308" class="sans body">• [FROZEN] &gt;99% Backbone</text>
-  <text x="1338" y="328" class="sans body">• [TRAIN] Read-In (50 trials)</text>
-  <text x="1338" y="352" class="mono dim">~5 min rapid adaptation</text>
-  <text x="1338" y="374" class="mono dim">PER: 79.74% -&gt; 41.68%</text>
+  <rect x="1324" y="210" width="230" height="182" rx="10" fill="#15233d" stroke="#34d399" stroke-width="1.2" />
+  <text x="1338" y="233" class="sans card-title" fill="#6ee7b7">2C. 5-Month Drift Calib</text>
+  <line x1="1338" y1="243" x2="1540" y2="243" stroke="#223b5e" stroke-width="1" />
+  <text x="1338" y="264" class="sans body">• 5 unseen future months</text>
+  <text x="1338" y="283" class="muted">  (5.5-8.5 mo later gap)</text>
+  <text x="1338" y="302" class="sans body">• [FROZEN] &gt;99% Backbone</text>
+  <text x="1338" y="322" class="sans body">• [TRAIN] Read-In (50 trials)</text>
+  <text x="1338" y="345" class="mono dim">~5 min rapid adaptation</text>
+  <text x="1338" y="366" class="mono dim">PER: 79.74% -&gt; 41.68%</text>
 
-  <!-- P2 Internal Arrows -->
-  <path d="M 1058 307 L 1076 307" fill="none" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrBlue)" />
-  <path d="M 1304 307 L 1322 307" fill="none" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrBlue)" />
+  <path d="M 1058 301 L 1076 301" fill="none" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrBlue)" />
+  <path d="M 1304 301 L 1322 301" fill="none" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrBlue)" />
 
-  <!-- P2 Bottom Tag -->
-  <rect x="840" y="418" width="714" height="44" rx="8" fill="#0d1226" stroke="#334155" stroke-width="1" />
-  <text x="858" y="445" class="sans body">[PLUG] Emits <tspan class="mono" fill="#7dd3fc">45D SAPPI</tspan> in Mode S1 (<tspan class="mono" fill="#6ee7b7">38.16 ms</tspan>) &amp; Mode S2 directly into [FROZEN] Phase 1 MeanFlow.</text>
+  <rect x="840" y="408" width="714" height="42" rx="8" fill="#0d1226" stroke="#334155" stroke-width="1" />
+  <text x="858" y="434" class="sans body">[PLUG] Emits <tspan class="mono" fill="#7dd3fc">45D SAPPI</tspan> in Mode S1 (<tspan class="mono" fill="#6ee7b7">38.16 ms</tspan>) &amp; Mode S2 directly into [FROZEN] Phase 1 MeanFlow.</text>
 
-  <!-- ==================== CONNECTORS TOP -> BOTTOM ==================== -->
-  <path d="M 778 290 L 820 290" fill="none" stroke="#a78bfa" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#arrPurple)" />
-  <text x="799" y="276" text-anchor="middle" class="mono muted">P1</text>
-  <path d="M 1197 478 L 1197 506 L 403 506 L 403 526" fill="none" stroke="#fbbf24" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arrAmber)" />
-  <path d="M 1197 478 L 1197 526" fill="none" stroke="#34d399" stroke-width="2.2" marker-end="url(#arrGreen)" />
+  <!-- Connectors Row 1 -> Row 2 -->
+  <path d="M 778 286 L 820 286" fill="none" stroke="#a78bfa" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#arrPurple)" />
+  <text x="799" y="272" text-anchor="middle" class="mono muted">P1</text>
+  <path d="M 1197 466 L 1197 490 L 403 490 L 403 508" fill="none" stroke="#fbbf24" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arrAmber)" />
+  <path d="M 1197 466 L 1197 508" fill="none" stroke="#34d399" stroke-width="2.2" marker-end="url(#arrGreen)" />
 
-  <!-- ==================== v3 ROUTE 1 (BOTTOM LEFT) ==================== -->
-  <rect x="28" y="528" width="750" height="314" rx="14" fill="#17162b" stroke="#fbbf24" stroke-width="1.6" />
-  <text x="48" y="556" class="mono p-tag" fill="#fbbf24">v3 ROUTE 1 · ZERO-RETRAIN INTELLIGIBILITY BRIDGE</text>
-  <text x="48" y="582" class="sans p-title">Freeze Phase 1 + Phase 2 -&gt; Causal Prosody + Beam-LM + LoRA TTA</text>
-  <rect x="494" y="538" width="266" height="28" rx="14" fill="#451a03" stroke="#f59e0b" stroke-width="1" />
-  <text x="627" y="556" text-anchor="middle" class="mono pill" fill="#fde68a">run_route1_high_intelligibility.py</text>
+  <!-- ==================== v3 ROUTE 1 (MIDDLE LEFT) ==================== -->
+  <rect x="28" y="510" width="750" height="296" rx="14" fill="#17162b" stroke="#fbbf24" stroke-width="1.6" />
+  <text x="48" y="537" class="mono p-tag" fill="#fbbf24">v3 ROUTE 1 · ZERO-RETRAIN INTELLIGIBILITY BRIDGE</text>
+  <text x="48" y="562" class="sans p-title">Freeze Phase 1 + Phase 2 -&gt; Causal Prosody + Beam-LM + LoRA TTA</text>
+  <rect x="494" y="520" width="266" height="28" rx="14" fill="#451a03" stroke="#f59e0b" stroke-width="1" />
+  <text x="627" y="538" text-anchor="middle" class="mono pill" fill="#fde68a">run_route1_high_intelligibility.py</text>
 
-  <!-- R1A -->
-  <rect x="46" y="602" width="222" height="168" rx="10" fill="#1f1d38" stroke="#f59e0b" stroke-width="1.2" />
-  <text x="60" y="626" class="sans card-title" fill="#fde68a">1A. Causal Prosody</text>
-  <line x1="60" y1="636" x2="254" y2="636" stroke="#423654" stroke-width="1" />
-  <text x="60" y="658" class="sans body">• [TRAIN] ProsodyPredictor</text>
-  <text x="60" y="678" class="sans body">• Predicts phoneme duration</text>
-  <text x="60" y="698" class="sans body">• Parabolic F0 &amp; energy arc</text>
-  <text x="60" y="724" class="mono dim">Dur Err: 40.7 -&gt; 24.8 ms</text>
-  <text x="60" y="744" class="mono muted">Eliminates square-wave feel</text>
+  <rect x="46" y="582" width="222" height="156" rx="10" fill="#1f1d38" stroke="#f59e0b" stroke-width="1.2" />
+  <text x="60" y="605" class="sans card-title" fill="#fde68a">1A. Causal Prosody</text>
+  <line x1="60" y1="615" x2="254" y2="615" stroke="#423654" stroke-width="1" />
+  <text x="60" y="636" class="sans body">• [TRAIN] ProsodyPredictor</text>
+  <text x="60" y="655" class="sans body">• Predicts phoneme duration</text>
+  <text x="60" y="674" class="sans body">• Parabolic F0 &amp; energy arc</text>
+  <text x="60" y="698" class="mono dim">Dur Err: 40.7 -&gt; 24.8 ms</text>
+  <text x="60" y="718" class="mono muted">Smooth natural contour</text>
 
-  <!-- R1B -->
-  <rect x="288" y="602" width="234" height="168" rx="10" fill="#1f1d38" stroke="#fbbf24" stroke-width="1.2" />
-  <text x="302" y="626" class="sans card-title" fill="#fbbf24">1B. Trie Beam + Word LM</text>
-  <line x1="302" y1="636" x2="508" y2="636" stroke="#423654" stroke-width="1" />
-  <text x="302" y="658" class="sans body">• [TRAIN] core_train WordLM</text>
-  <text x="302" y="678" class="sans body">• Pronunciation Prefix Trie</text>
-  <text x="302" y="698" class="sans body">• Mid-word SIL absorption</text>
-  <text x="302" y="724" class="mono dim">Text WER: 55.2% -&gt; 26.1%</text>
-  <text x="302" y="744" class="mono muted">0.081 ms/step · 728 sents</text>
+  <rect x="288" y="582" width="234" height="156" rx="10" fill="#1f1d38" stroke="#fbbf24" stroke-width="1.2" />
+  <text x="302" y="605" class="sans card-title" fill="#fbbf24">1B. Trie Beam + Word LM</text>
+  <line x1="302" y1="615" x2="508" y2="615" stroke="#423654" stroke-width="1" />
+  <text x="302" y="636" class="sans body">• [TRAIN] core_train WordLM</text>
+  <text x="302" y="655" class="sans body">• Pronunciation Prefix Trie</text>
+  <text x="302" y="674" class="sans body">• Mid-word SIL absorption</text>
+  <text x="302" y="698" class="mono dim">Text WER: 24.1-26.1%</text>
+  <text x="302" y="718" class="mono muted">0.081 ms/step · 728 sents</text>
 
-  <!-- R1C -->
-  <rect x="542" y="602" width="218" height="168" rx="10" fill="#1f1d38" stroke="#fb923c" stroke-width="1.2" />
-  <text x="556" y="626" class="sans card-title" fill="#fdba74">1C. LoRA + Entropy TTA</text>
-  <line x1="556" y1="636" x2="746" y2="636" stroke="#423654" stroke-width="1" />
-  <text x="556" y="658" class="sans body">• [TRAIN] LoRAResidualIn</text>
-  <text x="556" y="678" class="sans body">• Causal EMA Entropy TTA</text>
-  <text x="556" y="698" class="sans body">• [FROZEN] P1 + P2 Backbones</text>
-  <text x="556" y="724" class="mono dim">5-Mo Voice WER -&gt; 78.62%</text>
-  <text x="556" y="744" class="mono muted">8.5 mo gap: 61.56% WER</text>
+  <rect x="542" y="582" width="218" height="156" rx="10" fill="#1f1d38" stroke="#fb923c" stroke-width="1.2" />
+  <text x="556" y="605" class="sans card-title" fill="#fdba74">1C. LoRA + Entropy TTA</text>
+  <line x1="556" y1="615" x2="746" y2="615" stroke="#423654" stroke-width="1" />
+  <text x="556" y="636" class="sans body">• [TRAIN] LoRAResidualIn</text>
+  <text x="556" y="655" class="sans body">• Causal EMA Entropy TTA</text>
+  <text x="556" y="674" class="sans body">• [FROZEN] P1 + P2 Backbones</text>
+  <text x="556" y="698" class="mono dim">5-Mo Voice WER -&gt; 77.5%</text>
+  <text x="556" y="718" class="mono muted">8.5 mo gap: 61.56% WER</text>
 
-  <rect x="46" y="784" width="714" height="42" rx="8" fill="#0d1226" stroke="#334155" stroke-width="1" />
-  <text x="64" y="810" class="sans body">End-to-End 48-Sent Voice Benchmark: <tspan class="mono" fill="#fde68a">Wav2Vec2 WER 81.22% -&gt; 45.81% (-35.41 pts)</tspan> | Male hot-swap: 49.73%</text>
+  <rect x="46" y="752" width="714" height="40" rx="8" fill="#0d1226" stroke="#334155" stroke-width="1" />
+  <text x="64" y="777" class="sans body">End-to-End 48-Sent Benchmark: <tspan class="mono" fill="#fde68a">Wav2Vec2 WER 81.2% -&gt; 44.25-45.81%</tspan> (Colab CUDA / M3 Pro MPS)</text>
 
-  <!-- ==================== v3 PHASE 3 (BOTTOM RIGHT) ==================== -->
-  <rect x="822" y="528" width="750" height="314" rx="14" fill="#0f212d" stroke="#34d399" stroke-width="1.6" />
-  <text x="842" y="556" class="mono p-tag" fill="#34d399">v3 PHASE 3 · 11-SUBJECT CROSS-BRAIN FOUNDATION</text>
-  <text x="842" y="582" class="sans p-title">10 Human 3D-sEEG + T15 Utah -&gt; 3D Spatial Kernel Transfer</text>
-  <rect x="1312" y="538" width="242" height="28" rx="14" fill="#064e3b" stroke="#34d399" stroke-width="1" />
-  <text x="1433" y="556" text-anchor="middle" class="mono pill" fill="#a7f3d0">run_phase3_cross_subject.py</text>
+  <!-- ==================== v3 PHASE 3 (MIDDLE RIGHT) ==================== -->
+  <rect x="822" y="510" width="750" height="296" rx="14" fill="#0f212d" stroke="#34d399" stroke-width="1.6" />
+  <text x="842" y="537" class="mono p-tag" fill="#34d399">v3 PHASE 3 · 11-SUBJECT CROSS-BRAIN FOUNDATION</text>
+  <text x="842" y="562" class="sans p-title">10 Human 3D-sEEG + T15 Utah -&gt; 3D Spatial Kernel Transfer</text>
+  <rect x="1312" y="520" width="242" height="28" rx="14" fill="#064e3b" stroke="#34d399" stroke-width="1" />
+  <text x="1433" y="538" text-anchor="middle" class="mono pill" fill="#a7f3d0">run_phase3_cross_subject.py</text>
 
-  <!-- P3-1 -->
-  <rect x="840" y="602" width="224" height="168" rx="10" fill="#122836" stroke="#10b981" stroke-width="1.2" />
-  <text x="854" y="626" class="sans card-title" fill="#6ee7b7">1. Heterogeneous Corpus</text>
-  <line x1="854" y1="636" x2="1050" y2="636" stroke="#1e404e" stroke-width="1" />
-  <text x="854" y="658" class="sans body">• 10 Human 3D-sEEG brains</text>
-  <text x="854" y="678" class="sans body">• T15 256ch Intracortical</text>
-  <text x="854" y="698" class="sans body">• Unified MNI/ACPC coords</text>
-  <text x="854" y="724" class="mono dim">Varying channel counts</text>
-  <text x="854" y="744" class="mono muted">Leave-one-brain-out eval</text>
+  <rect x="840" y="582" width="224" height="156" rx="10" fill="#122836" stroke="#10b981" stroke-width="1.2" />
+  <text x="854" y="605" class="sans card-title" fill="#6ee7b7">1. Heterogeneous Corpus</text>
+  <line x1="854" y1="615" x2="1050" y2="615" stroke="#1e404e" stroke-width="1" />
+  <text x="854" y="636" class="sans body">• 10 Human 3D-sEEG brains</text>
+  <text x="854" y="655" class="sans body">• T15 256ch Intracortical</text>
+  <text x="854" y="674" class="sans body">• Unified MNI/ACPC coords</text>
+  <text x="854" y="698" class="mono dim">Varying channel counts</text>
+  <text x="854" y="718" class="mono muted">Leave-one-brain-out eval</text>
 
-  <!-- P3-2 -->
-  <rect x="1084" y="602" width="226" height="168" rx="10" fill="#122836" stroke="#2dd4bf" stroke-width="1.2" />
-  <text x="1098" y="626" class="sans card-title" fill="#5eead4">2. 3D Perceiver Pretrain</text>
-  <line x1="1098" y1="636" x2="1296" y2="636" stroke="#1e404e" stroke-width="1" />
-  <text x="1098" y="658" class="sans body">• [TRAIN] PerceiverCoordIn</text>
-  <text x="1098" y="678" class="sans body">• [TRAIN] Shared 6L RoPE</text>
-  <text x="1098" y="698" class="sans body">• [FROZEN] Phase 1 MeanFlow</text>
-  <text x="1098" y="724" class="mono dim">Zero-Shot unseen sub-03:</text>
-  <text x="1098" y="744" class="mono dim">AUROC 0.755 · MCD 1.65 dB</text>
+  <rect x="1084" y="582" width="226" height="156" rx="10" fill="#122836" stroke="#2dd4bf" stroke-width="1.2" />
+  <text x="1098" y="605" class="sans card-title" fill="#5eead4">2. 3D Perceiver Pretrain</text>
+  <line x1="1098" y1="615" x2="1296" y2="615" stroke="#1e404e" stroke-width="1" />
+  <text x="1098" y="636" class="sans body">• [TRAIN] PerceiverCoordIn</text>
+  <text x="1098" y="655" class="sans body">• [TRAIN] Shared 6L RoPE</text>
+  <text x="1098" y="674" class="sans body">• [FROZEN] Phase 1 MeanFlow</text>
+  <text x="1098" y="698" class="mono dim">Zero-Shot unseen sub-03:</text>
+  <text x="1098" y="718" class="mono dim">AUROC 0.755-0.770</text>
 
-  <!-- P3-3 -->
-  <rect x="1330" y="602" width="224" height="168" rx="10" fill="#122836" stroke="#34d399" stroke-width="1.2" />
-  <text x="1344" y="626" class="sans card-title" fill="#34d399">3. Few-Shot Adaptation</text>
-  <line x1="1344" y1="636" x2="1540" y2="636" stroke="#1e404e" stroke-width="1" />
-  <text x="1344" y="658" class="sans body">• [TRAIN] &lt; 0.25% params</text>
-  <text x="1344" y="678" class="sans body">• 10-30 words new patient</text>
-  <text x="1344" y="698" class="sans body">• [PLUG] Live ~39 ms voice</text>
-  <text x="1344" y="724" class="mono dim">sub-03 10w: F1 0.584, r 0.64</text>
-  <text x="1344" y="744" class="mono dim">sub-08 30w: F1 0.458 vs 0.33</text>
+  <rect x="1330" y="582" width="224" height="156" rx="10" fill="#122836" stroke="#34d399" stroke-width="1.2" />
+  <text x="1344" y="605" class="sans card-title" fill="#34d399">3. Few-Shot Adaptation</text>
+  <line x1="1344" y1="615" x2="1540" y2="615" stroke="#1e404e" stroke-width="1" />
+  <text x="1344" y="636" class="sans body">• [TRAIN] &lt; 0.25% params</text>
+  <text x="1344" y="655" class="sans body">• 10-30 words new patient</text>
+  <text x="1344" y="674" class="sans body">• [PLUG] Live ~39 ms voice</text>
+  <text x="1344" y="698" class="mono dim">sub-03 10w: F1 0.584, r 0.64</text>
+  <text x="1344" y="718" class="mono dim">sub-08 30w: F1 0.458 vs 0.33</text>
 
-  <path d="M 1064 686 L 1082 686" fill="none" stroke="#34d399" stroke-width="2" marker-end="url(#arrGreen)" />
-  <path d="M 1310 686 L 1328 686" fill="none" stroke="#34d399" stroke-width="2" marker-end="url(#arrGreen)" />
+  <path d="M 1064 660 L 1082 660" fill="none" stroke="#34d399" stroke-width="2" marker-end="url(#arrGreen)" />
+  <path d="M 1310 660 L 1328 660" fill="none" stroke="#34d399" stroke-width="2" marker-end="url(#arrGreen)" />
 
-  <rect x="840" y="784" width="714" height="42" rx="8" fill="#0d1226" stroke="#334155" stroke-width="1" />
-  <text x="858" y="810" class="sans body">Efficiency: <tspan class="mono" fill="#6ee7b7">183-186x fewer trainable params</tspan> vs scratch training while beating single-subject baselines.</text>
+  <rect x="840" y="752" width="714" height="40" rx="8" fill="#0d1226" stroke="#334155" stroke-width="1" />
+  <text x="858" y="777" class="sans body">Efficiency: <tspan class="mono" fill="#6ee7b7">183-186x fewer trainable params</tspan> vs scratch training while beating single-subject baselines.</text>
+
+  <!-- Connector Row 2 -> v4 Row 3 -->
+  <path d="M 403 806 L 403 836" fill="none" stroke="#f472b6" stroke-width="2.2" marker-end="url(#arrPink)" />
+  <path d="M 1197 806 L 1197 836" fill="none" stroke="#f472b6" stroke-width="2.2" stroke-dasharray="6 4" marker-end="url(#arrPink)" />
+
+  <!-- ==================== v4 FULL-WIDTH BAND (BOTTOM) ==================== -->
+  <rect x="28" y="838" width="1544" height="270" rx="14" fill="url(#v4Grad)" stroke="#f472b6" stroke-width="1.8" />
+  <text x="48" y="866" class="mono p-tag" fill="#f472b6">v4 (MILESTONES F8–F11) · NATURE 2025 BRAIN-TO-VOICE 2025 (10 ms / 37 SESSIONS · CUDA)</text>
+  <text x="48" y="891" class="sans p-title">Brain2Voice 2.0 Tri-Modal 8L Frontend + Zero-Step Prior-Anchored Dense 1-Step MeanFlow + Static ONNX</text>
+  <rect x="1302" y="848" width="252" height="28" rx="14" fill="#4a1238" stroke="#f472b6" stroke-width="1" />
+  <text x="1428" y="866" text-anchor="middle" class="mono pill" fill="#fbcfe8">run_v4_b2voice25_meanflow.py</text>
+
+  <!-- v4 Stage 1 -->
+  <rect x="46" y="910" width="484" height="142" rx="10" fill="#1f1738" stroke="#ec4899" stroke-width="1.2" />
+  <text x="62" y="934" class="sans card-title" fill="#f9a8d4">Stage 1 · 100 Hz TriModalB2VFrontend (8L d=512 · 2,804 s CUDA)</text>
+  <line x1="62" y1="944" x2="514" y2="944" stroke="#422657" stroke-width="1" />
+  <text x="62" y="966" class="sans body">• [TRAIN] 36 Sess (7,196 tr / 494 val / 494 test) + B2T25 warmup</text>
+  <text x="62" y="986" class="sans body">• 4-way loss: 20D LPC (100/50 Hz) + 4×256 RVQ + Phn + SSL</text>
+  <text x="62" y="1010" class="mono pink">Test: Raw PER 14.27% · Speech 18.41% · lpc20_r 0.479</text>
+  <text x="62" y="1032" class="mono dim">lpc_hf_r 0.4192 · pitch_r 0.7156 · voicing_r 0.8117</text>
+
+  <!-- v4 Stage 2 -->
+  <rect x="554" y="910" width="486" height="142" rx="10" fill="#1f1738" stroke="#c084fc" stroke-width="1.2" />
+  <text x="570" y="934" class="sans card-title" fill="#e9d5ff">Stage 2 · PriorAnchoredDenseMeanFlow (1,357 s CUDA + ONNX)</text>
+  <line x1="570" y1="944" x2="1024" y2="944" stroke="#3e285c" stroke-width="1" />
+  <text x="570" y="966" class="sans body">• [PLUG] Copies 100% Phase 1 weights [:, :45]; zero-inits [:, 45:]</text>
+  <text x="570" y="986" class="sans body">• [TRAIN] DensePreEncoder + OT-CFM (0.663) -&gt; MeanFlow (0.249)</text>
+  <text x="570" y="1010" class="mono dim">Step-0 Identity &lt; 1e-6 · 40-Spk hot-swap (#4446 / #8297)</text>
+  <text x="570" y="1032" class="mono pink">ONNX: v4_frontend_{fast,patch} + v4_dense_meanflow_1step</text>
+
+  <!-- v4 Stage 3 -->
+  <rect x="1064" y="910" width="490" height="142" rx="10" fill="#181c3a" stroke="#38bdf8" stroke-width="1.3" />
+  <text x="1080" y="934" class="sans card-title" fill="#7dd3fc">Stage 3 · Dual-Mode Evaluation &amp; Held-Out t15_day195 (305 trials)</text>
+  <line x1="1080" y1="944" x2="1538" y2="944" stroke="#253b60" stroke-width="1" />
+  <text x="1080" y="966" class="sans body">• S1-Dense ONNX: <tspan class="mono" fill="#6ee7b7">E2E P50 = 32.17 ms</tspan> (12.17 ms · MCD 1.995 dB)</text>
+  <text x="1080" y="986" class="sans body">• S2-v4 Beam-LM: <tspan class="mono" fill="#fbcfe8">Text WER = 8.18%</tspan> · Male <tspan class="mono" fill="#fbcfe8">26.64%</tspan> / Fem <tspan class="mono" fill="#fbcfe8">35.71%</tspan></text>
+  <text x="1080" y="1010" class="mono dim">day195 0-shot 15.62% (adj193 14.92%) -&gt; 25tr: 14.07% PER</text>
+  <text x="1080" y="1032" class="mono muted">Honest bound: frame-sync S1-Dense ASR WER 95.81%</text>
+
+  <path d="M 530 981 L 552 981" fill="none" stroke="#f472b6" stroke-width="2" marker-end="url(#arrPink)" />
+  <path d="M 1040 981 L 1062 981" fill="none" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrBlue)" />
+
+  <rect x="46" y="1062" width="1508" height="32" rx="7" fill="#0d1226" stroke="#334155" stroke-width="1" />
+  <text x="64" y="1083" class="sans body">v4 Verification: 5 zero-data unit tests (<tspan class="mono" fill="#7dd3fc">test_f8_v4_b2v25_and_dense_flow.py</tspan>) verify 0.0 leakage across 100/50/12.5 Hz &amp; &lt;1e-5 ONNX equivalence.</text>
 
   <!-- Footer Anti-Leakage Bar -->
-  <rect x="28" y="858" width="1544" height="42" rx="10" fill="#0d1324" stroke="#283554" stroke-width="1" />
-  <text x="52" y="884" class="mono muted">TRAINING GUARDRAILS:</text>
-  <text x="228" y="884" class="sans body">Chronological Splits + 2.0 s Dead-Zone</text>
-  <circle cx="520" cy="880" r="3" fill="#38bdf8" />
-  <text x="536" y="884" class="sans body">Train-Only Scalers, SVD &amp; WordLM</text>
-  <circle cx="808" cy="880" r="3" fill="#34d399" />
-  <text x="824" y="884" class="sans body">FP32 + muP + AdamW eps=1e-4</text>
-  <circle cx="1072" cy="880" r="3" fill="#a78bfa" />
-  <text x="1088" y="884" class="sans body">Zero-Pickle numpy.memmap Shards (16 GB RAM Safe)</text>
+  <rect x="28" y="1124" width="1544" height="40" rx="10" fill="#0d1324" stroke="#283554" stroke-width="1" />
+  <text x="52" y="1149" class="mono muted">TRAINING GUARDRAILS:</text>
+  <text x="228" y="1149" class="sans body">Chronological Splits + 2.0 s Dead-Zone</text>
+  <circle cx="520" cy="1145" r="3" fill="#38bdf8" />
+  <text x="536" y="1149" class="sans body">Train-Only Scalers, RVQ, SVD &amp; WordLM</text>
+  <circle cx="836" cy="1145" r="3" fill="#34d399" />
+  <text x="852" y="1149" class="sans body">CUDA bf16 / MPS FP32 + muP</text>
+  <circle cx="1096" cy="1145" r="3" fill="#a78bfa" />
+  <text x="1112" y="1149" class="sans body">Zero-Pickle numpy.memmap Shards</text>
 </svg>

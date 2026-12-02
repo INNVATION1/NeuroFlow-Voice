@@ -214,18 +214,20 @@
     <header class="hero">
       <div class="badge-row">
         <span class="badge">0.0 ms Future Leakage</span>
-        <span class="badge">38.16 ms Mode S1 E2E</span>
+        <span class="badge">v4 S1-Dense ONNX: 32.17 ms</span>
+        <span class="badge">v4 Mode S2: 8.18% Text WER · 26.64% Voice WER</span>
         <span class="badge">40-Speaker 1-Step MeanFlow</span>
         <span class="badge">11-Subject 3D Perceiver</span>
       </div>
       <h1>NeuroFlow-Voice</h1>
       <p class="subtitle">
-        多头因果神经编码 × 被试无关 <code>45D SAPPI</code> 双时钟标准接口 × 真人多说话人 <code>1-Step MeanFlow</code> 声学基座（横跨 <code>Vocos Mel @ 50 Hz</code> 与 <code>Kyutai Mimi 64D @ 12.5 Hz</code> 双流形），支持 45-Session 跨年纵向校准与 11 被试 3D 皮层空间核跨脑迁移。
+        多头因果神经编码（<code>v3</code> 6L RoPE / <code>v4</code> 10 ms 三模态 8L <code>TriModalB2VFrontend</code>）× 被试无关 <code>45D SAPPI</code> &amp; 零步恒等密集残差 × 真人 40 说话人 <code>1-Step MeanFlow</code> 实时脑机语音基座，覆盖 45-Session 跨年漂移、11 被试 3D 跨脑迁移与 *Nature 2025* 37-Session <code>Brain-to-Voice 2025</code>。
       </p>
       <div class="cta-row">
         <a class="btn primary" href="https://github.com/INNVATION1/NeuroFlow-Voice" target="_blank" rel="noopener">GitHub 源码仓库</a>
+        <a class="btn" href="https://github.com/INNVATION1/NeuroFlow-Voice/blob/main/04_V4_BrainToVoice25_Evaluation_Report.md" target="_blank" rel="noopener">v4 最新评测白皮书</a>
         <a class="btn" href="https://github.com/INNVATION1/NeuroFlow-Voice/blob/main/00_Architecture_Spec.md" target="_blank" rel="noopener">架构与数学规格</a>
-        <a class="btn" href="https://github.com/INNVATION1/NeuroFlow-Voice/blob/main/03_CrossSubject_And_HighIntelligibility_Report.md" target="_blank" rel="noopener">v3 旗舰评测白皮书</a>
+        <a class="btn" href="https://github.com/INNVATION1/NeuroFlow-Voice/blob/main/03_CrossSubject_And_HighIntelligibility_Report.md" target="_blank" rel="noopener">v3 跨脑/桥接白皮书</a>
         <a class="btn" href="https://innvation1.github.io/NeuroChimera-Stream/" target="_blank" rel="noopener">姊妹站：NeuroChimera-Stream</a>
         <a class="btn" href="https://github.com/INNVATION1/BCI-Research" target="_blank" rel="noopener">母仓：BCI-Research</a>
       </div>
@@ -252,13 +254,13 @@
         </article>
       </div>
       <figure class="diagram-frame">
-        <img src="assets/neuroflow_architecture.svg" alt="NeuroFlow-Voice v3 End-to-End Real-Time Causal Architecture" loading="lazy" />
-        <figcaption class="diagram-caption">图 1：NeuroFlow-Voice v3 端到端六级因果流式架构（3D 空间核读入 × 双尺度 RoPE Transformer × 45D SAPPI 双时钟 × 冻结 1-Step MeanFlow × 双声学空间）。</figcaption>
+        <img src="assets/neuroflow_architecture.svg" alt="NeuroFlow-Voice v1-v4 End-to-End Real-Time Causal Architecture" loading="lazy" />
+        <figcaption class="diagram-caption">图 1：NeuroFlow-Voice v1–v4 端到端六级因果流式架构（3D 空间核读入 × 100 Hz 三模态 / 双尺度 RoPE Transformer × 45D SAPPI / 密集残差 × 1-Step MeanFlow 静态 ONNX × 双声学空间）。</figcaption>
       </figure>
     </section>
 
     <section>
-      <h2>整体四阶段解耦训练与跨脑迁移流程</h2>
+      <h2>全阶段解耦训练与跨脑迁移流程（v1 → v4）</h2>
       <div class="grid">
         <article class="card">
           <h3>Phase 1 · 真人声学先验</h3>
@@ -269,38 +271,38 @@
           <p>在 <code>T15</code> 45-Session（跨 16 个月）上运行无监督 <code>Masked Neural Span SSL</code> 与多任务音素/韵律解码，并用 50 句完成跨月校准。</p>
         </article>
         <article class="card">
-          <h3>v3 Route 1 · 零重训高懂度</h3>
-          <p>冻结 Phase 1+2 主干，训练因果韵律预测器、词级前缀树束搜索 LM 与 <code>LoRA + 熵 TTA</code>，端到端语音 WER 直降 35.41 pts。</p>
+          <h3>v3 Route 1 + Phase 3</h3>
+          <p>零重训升级因果韵律/词束 LM 与 <code>LoRA + 熵 TTA</code>（WER 直降 35.41 pts），并跨 11 被试训练 3D <code>PerceiverCoordReadIn</code>（微调 <code>&lt;0.25%</code> 参数）。</p>
         </article>
         <article class="card">
-          <h3>v3 Phase 3 · 11 被试 3D 跨脑</h3>
-          <p>联合 10 位 <code>3D-sEEG</code> + <code>T15</code> 训练满秩 3D <code>PerceiverCoordReadIn</code>，新大脑仅微调 <code>&lt;0.25%</code> 参数即直出实时语音。</p>
+          <h3>v4 · Brain2Voice 2.0 密集流</h3>
+          <p>扩展至 <em>Nature 2025</em> <code>T15 B2V25</code> 37 Session（<code>10 ms</code>），以 8L 三模态编码 + 零步恒等 <code>PriorAnchoredDenseMeanFlow</code> 达成 <code>8.18%</code> Text WER 与 <code>32.17 ms</code> ONNX 闭环。</p>
         </article>
       </div>
       <figure class="diagram-frame">
-        <img src="assets/neuroflow_training_pipeline.svg" alt="NeuroFlow-Voice 4-Stage Decoupled Training and Adaptation Pipeline" loading="lazy" />
-        <figcaption class="diagram-caption">图 2：Phase 1 → Phase 2 → v3 Route 1 → v3 Phase 3 四阶段解耦训练、参数冻结策略与零泄露防线全览。</figcaption>
+        <img src="assets/neuroflow_training_pipeline.svg" alt="NeuroFlow-Voice Full-Stage Decoupled Training and Adaptation Pipeline" loading="lazy" />
+        <figcaption class="diagram-caption">图 2：Phase 1 → Phase 2 → v3 Route 1 → v3 Phase 3 → v4 Brain-to-Voice 2025 全阶段解耦训练、参数冻结策略与零泄露防线全览。</figcaption>
       </figure>
     </section>
 
     <section>
-      <h2>核心实测指标里程碑（v1 → v2 → v3）</h2>
+      <h2>核心实测指标里程碑（v1 → v2 → v3 → v4）</h2>
       <div class="grid" style="margin-bottom: 1rem;">
         <div class="card">
-          <div class="kpi">5.56% / 6.75%</div>
-          <p>Phase 1 40 说话人盲测最佳女/男声 <code>Wav2Vec2 WER</code>（单核流网络仅 <code>3.39 ms</code>）</p>
+          <div class="kpi">8.18% / 26.64%</div>
+          <p><strong>v4 Mode S2-v4</strong>（37-Sess <code>B2V25</code> CUDA）：流式 <code>Text WER</code> 与端到端真人男声 <code>Wav2Vec2 WER</code>（女声 <code>35.71%</code>）</p>
         </div>
         <div class="card">
-          <div class="kpi">14.04%</div>
-          <p>Phase 2 40-Session + Longitudinal SSL 零 LM 原始 <code>PER</code>（6-Session 基线为 18.72%）</p>
+          <div class="kpi">32.17 ms</div>
+          <p><strong>v4 Mode S1-Dense</strong> 全静态单步 <code>ONNX</code> 端到端估算中位延迟（<code>MCD_prior = 1.995 dB</code>，严格 <code>0.0</code> 未来前瞻）</p>
         </div>
         <div class="card">
-          <div class="kpi">45.81%</div>
-          <p>v3 Route 1 端到端真人语音 <code>Wav2Vec2 WER</code>（由 v2 81.22% 直降 35.41 个百分点）</p>
+          <div class="kpi">0.716 / 0.812</div>
+          <p><strong>v4 Stage 1</strong> <code>100 Hz</code> 三模态前端 <code>pitch_r</code> 与 <code>voicing_r</code>（<code>Raw PER 14.27%</code>，留出日 <code>day195</code> 25 句校准达 <code>14.07%</code>）</p>
         </div>
         <div class="card">
-          <div class="kpi">38.16 ms</div>
-          <p><code>Mode S1</code> 端到端 <code>pylsl</code> 闭环发声总延迟（严格 <code>0.0</code> 未来前瞻）</p>
+          <div class="kpi">5.56% / 0.770</div>
+          <p><strong>Phase 1</strong> 最佳说话人 <code>WER 5.56%</code>（<code>MCD_oracle 2.94 dB</code>）与 <strong>Phase 3</strong> 未见新脑 <code>sub-03</code> 零样本 <code>VAD AUROC 0.770</code></p>
         </div>
       </div>
       <table>
@@ -308,10 +310,12 @@
           <tr><th>阶段 / 模块</th><th>任务与实验设置</th><th>关键实测结果</th></tr>
         </thead>
         <tbody>
-          <tr><td><strong>Phase 1</strong> · 声学先验底座</td><td><code>LibriTTS-R</code> 25h 40 说话人 Space A 1-Step MeanFlow</td><td><code>MCD_oracle = 2.97 dB</code> · <code>MCD_human = 3.66 dB</code></td></tr>
-          <tr><td><strong>Route 1</strong> · 高可懂度桥接</td><td>728 句未见测试集流式前缀树 + <code>CausalWordLM</code></td><td><code>Text WER</code> 55.16% → <strong>26.11%</strong>（单步 <code>0.081 ms</code>）</td></tr>
-          <tr><td><strong>Route 1c</strong> · 慢性漂移校准</td><td>5 个未来月份（5.5–8.5 个月）仅 50 句（~5 分钟）校准</td><td>合成语音 <code>WER</code> 101.43% → <strong>78.62%</strong>（单月最低 61.56%）</td></tr>
-          <tr><td><strong>Phase 3</strong> · 11 被试跨脑迁移</td><td>10 位 <code>3D-sEEG</code> + <code>T15</code>，微调 &lt; 0.25% 参数</td><td>未见 <code>sub-03</code> 零样本 <code>VAD AUROC = 0.755</code>（全段 MCD 1.65 dB）</td></tr>
+          <tr><td><strong>Phase 1</strong> · 声学先验底座</td><td><code>LibriTTS-R</code> 25h 40 说话人 Space A 1-Step MeanFlow</td><td><code>MCD_oracle = 2.94–2.97 dB</code> · <code>MCD_human = 3.64–3.66 dB</code></td></tr>
+          <tr><td><strong>Phase 2</strong> · 纵向预训练</td><td><code>T15 B2T25</code> 40-Session + Longitudinal SSL</td><td>6-Sess 同源子集 <code>PER</code> 18.72% → <strong>14.04%</strong>（Colab 无 SSL 13.22%）</td></tr>
+          <tr><td><strong>v3 Route 1</strong> · 高懂度桥接</td><td>728 句未见测试集前缀树束 LM + 因果韵律 + LoRA TTA</td><td><code>Text WER</code> → <strong>24.09%–26.11%</strong> · 语音 <code>WER</code> → <strong>44.25%–45.81%</strong></td></tr>
+          <tr><td><strong>v3 Phase 3</strong> · 11 被试跨脑</td><td>10 位 <code>3D-sEEG</code> + <code>T15</code>，微调 &lt; 0.25% 参数</td><td>未见 <code>sub-03</code> 零样本 <code>VAD AUROC = 0.755–0.770</code>（节省 <code>183–186×</code> 参数）</td></tr>
+          <tr><td><strong>v4 Stage 1–2</strong> · 10 ms 密集流</td><td><em>Nature 2025</em> <code>T15 B2V25</code> 37 Session（7,196 train / 494 test）</td><td><code>Raw PER = 14.27%</code> · <code>pitch_r = 0.7156</code> · <code>voicing_r = 0.8117</code> · <code>S1-Dense ONNX 32.17 ms</code></td></tr>
+          <tr><td><strong>v4 Mode S2 &amp; day195</strong></td><td>流式词束 LM 真人发声 + 未见留出日 <code>t15_day195</code>（305 试次）</td><td><code>Text WER = 8.18%</code> · 男/女声 <code>WER = 26.64% / 35.71%</code> · 25 句（13.7 s）校准 <code>PER = 14.07%</code></td></tr>
         </tbody>
       </table>
     </section>
