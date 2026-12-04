@@ -10,6 +10,7 @@
 * 🚀 第二代（`v2 · Option A · F4–F6`）真人 40 说话人声学底座 × 45-Session 纵向预训练白皮书：[02_Longitudinal_And_AudioPrior_Report.md](./02_Longitudinal_And_AudioPrior_Report.md)
 * 🏆 第三代（`v3 · Route 1 + Phase 3`）高可懂度因果韵律-词束桥接 × 11 被试 3D 空间核跨脑基座白皮书：[03_CrossSubject_And_HighIntelligibility_Report.md](./03_CrossSubject_And_HighIntelligibility_Report.md)
 * ⚡ 第四代（`v4 · F8–F11`）*Nature 2025* `T15 Brain-to-Voice 2025`（`10 ms`）三模态编码 × 零步恒等密集 `1-Step MeanFlow` 白皮书：[04_V4_BrainToVoice25_Evaluation_Report.md](./04_V4_BrainToVoice25_Evaluation_Report.md)
+* 🌟 第五代（`v5 · Plan A · A1–A5`）`LibriTTS-R 100h` `2-Step MeanFlow` × 双语料严格前瞻协同 × `33.6 ms` 构音障碍帧同步白皮书：[05_V5_PlanA_DualCorpus_2StepMeanFlow_Report.md](./05_V5_PlanA_DualCorpus_2StepMeanFlow_Report.md)
 * 🔊 **在线试听 v4 实测脑电合成语音（原文对照 × 男女声热切换 × 32.17 ms 帧同步）**：[NeuroFlow-Voice Live Demo Pages](https://innvation1.github.io/NeuroFlow-Voice/#v4-audio-demo)
 
 > 🔗 **系列开源仓库矩阵导航（Ecosystem Cross-Links）**：
@@ -43,6 +44,7 @@
 | **v3 Route 1**<br>零重训高懂度桥接 | [`run_route1_high_intelligibility.py`](./scripts/run_route1_high_intelligibility.py) | `B2T25` `core_train` + 5 个未来漂移月 | **训练**：`CausalSAPPIProsodyPredictor`、`CausalWordLM`、`LoRAResidualSessionReadIn` + 因果熵 TTA<br>**冻结**：Phase 1 + Phase 2 主干 | 音素时长误差降至 `24.79 ms`，728 句流式 `Text WER` 降至 `26.11%`，48 句端到端语音 `WER` 直降 `35.41` pts 至 `45.81%` |
 | **v3 Phase 3**<br>11 被试 3D 跨脑基座 | [`run_phase3_cross_subject.py`](./scripts/run_phase3_cross_subject.py) | 10 位 `3D-sEEG` + `T15` 256ch | **训练**：`PerceiverCoordReadIn` + 共享 6L RoPE 主干；少样本仅微调 `&lt;0.25%` 参数<br>**直连冻结 Phase 1 MeanFlow** | 未见新脑 `sub-03` 零样本 `VAD AUROC = 0.755`（Colab GPU `0.770`），参数量较从零训练减少 `183–186×` |
 | **v4 (`F8–F11`)**<br>10 ms 三模态 × 密集流 | [`run_v4_b2voice25_meanflow.py`](./scripts/run_v4_b2voice25_meanflow.py) | *Nature 2025* `T15 B2V25` 37 Session（`100 Hz`） | **Stage 1**：8L `TriModalB2VFrontend`（LPCNet + RVQ + CTC + SSL）<br>**Stage 2**：从 Phase 1 先验零步恒等初始化 `PriorAnchoredDenseMeanFlow` + 静态 ONNX | `Mode S1-Dense` ONNX 端到端 **`32.17 ms`**；`Mode S2-v4` 流式 **`Text WER 8.18%`**、真人男/女声 **`WER 26.64% / 35.71%`**；留出日 `t15_day195` 25 句校准达 **`14.07% PER`** |
+| **v5 (`Plan A · A1–A5`)**<br>100h `2-Step` × 双语料协同 | [`run_v5_plan_a.py`](./scripts/run_v5_plan_a.py) | `LibriTTS-R 100h`（160 人）+ `T15` `B2V25` + `B2T25`（双因果锚点） | **A1/A2**：`hidden=512` `2-Step MeanFlow` + 可微可懂度 Polish<br>**A3–A5**：双语料零泄露协同前端 + Stage 3A 跨韵律蒸馏 + `DysarthricRefractoryPacer` + Stage 3B Gated-LoRA | **`B2V25` Raw PER 降至 `9.71%–9.82%`**，留出日 `day195` 25 句达 **`8.51%`**；`Mode S2`（`ns=0.15`）提交 **`Text WER 6.03%`**、女声 2-Step **`Whisper WER 9.98%`**；零 LM `Mode S1-Dense` **`33.62 ms` / `Whisper 40.68%`**；2025 慢性漂移 5-session 0-shot PER 直降 **`17.49 pts`** |
 
 ---
 
@@ -133,6 +135,11 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 # [v4 · F8–F11] T15 Brain-to-Voice 2025 (10 ms) 三模态编码 + 零步恒等密集 1-Step MeanFlow + 静态 ONNX 闭环评测
 # (需提前解压 Dryad 公开数据集 t15_brain_to_voice_2025 并通过 --b2v25-root 或 B2V25_DATA_ROOT 指定)
 .venv/bin/python scripts/run_v4_b2voice25_meanflow.py --b2v25-root /path/to/t15_brain_to_voice_2025
+
+# [v5 · Plan A · A1–A5] LibriTTS-R 100h 2-Step MeanFlow + 双语料零泄露协同训练 + 双时间锚点全量评测
+# (默认 Anchor I: prospective_day195；补充实验 Anchor II: --anchor prospective_2025_drift)
+.venv/bin/python scripts/run_v5_plan_a.py --anchor prospective_day195
+.venv/bin/python scripts/run_v5_plan_a.py --anchor prospective_2025_drift --stage neural_and_eval
 ```
 
 ---
@@ -180,20 +187,22 @@ NeuroFlow-Voice/                             # (母仓内对应 Project_NeuroFlo
 ├── 02_Longitudinal_And_AudioPrior_Report.md # v2 (F4–F6) 真人声学先验 × 45-Session 纵向预训练白皮书
 ├── 03_CrossSubject_And_HighIntelligibility_Report.md # v3 高可懂度桥接 × 11 被试 3D Perceiver 跨脑基座白皮书
 ├── 04_V4_BrainToVoice25_Evaluation_Report.md         # v4 (F8–F11) T15 Brain-to-Voice 2025 三模态 × 密集流评估白皮书
+├── 05_V5_PlanA_DualCorpus_2StepMeanFlow_Report.md    # v5 (Plan A · A1–A5) 100h 2-Step MeanFlow × 双语料前瞻评估白皮书
 ├── pyproject.toml                           # 包依赖、ruff 与 mypy --strict 静态检查配置
 ├── src/neuroflow/                           # 核心 Python 包源码
 │   ├── dsp/                                 # 因果半高斯平滑、sEEG 多子带滤波与零泄露归一化
 │   ├── vocoder/                             # Space A (ONNX Streaming Vocos) & Space B (Kyutai Mimi 64D)
 │   ├── alignment/                           # Dutch sEEG 真实人声库与 B2T25 呼吸短语因果对齐库
-│   ├── sappi/                               # 45D SAPPI 双时钟接口、因果韵律预测器与流式前缀树词级 LM
+│   ├── sappi/                               # 45D SAPPI 双时钟接口、构音障碍不应期门控、因果韵律预测器与流式前缀树词级 LM
 │   ├── acoustic_prior/                      # LibriTTS-R 20ms MAP 对齐与 40 说话人 MeanFlow 预训练
 │   ├── frontend/                            # NeuralReadInAdapter (Affine/Perceiver) + 6 层因果 Transformer
 │   ├── longitudinal/                        # T15 45-Session 零拷贝分片存储、线性/LoRA 非线性跨月校准
 │   ├── cross_subject/                       # 10 被试 3D-sEEG + T15 跨模态存储与 Perceiver 基础模型训练
-│   ├── flow/                                # 有界端点参数化 L1 / Frame-Causal OT-CFM / 1-Step MeanFlow
+│   ├── flow/                                # 有界端点参数化 L1 / Frame-Causal OT-CFM / 1-Step & 2-Step MeanFlow
 │   ├── v4_b2v/                              # v4 100 Hz 三模态前端、LPCNet RVQ、密集先验流与静态 ONNX 导出
+│   ├── v5_plan_a/                           # v5 100h 先验、可微可懂度损失、双锚点防火墙、Gated-LoRA 与 Stage 3A/3B
 │   ├── runtime/                             # v1 流式引擎与 DualClockSAPPIRuntime + pylsl 闭环收发
-│   └── eval/                                # Kubichek MCD、高频调制锐度 (HF Flux)、Wav2Vec2 ASR 与 PER/WER
+│   └── eval/                                # Kubichek MCD、高频调制锐度 (HF Flux)、Whisper + Wav2Vec2 双裁判与 PER/WER
 ├── scripts/                                 # 免登录数据拉取、Phase 1–3 / Route 1 / v4 训练评测与 HTML 生成脚本
 ├── tests/                                   # 严格因果零泄露、批/流式等价性与适配器单元测试
 ├── data/                                    # [Git Ignored] 原始语料与 .npy 零拷贝内存映射缓存
@@ -212,6 +221,10 @@ NeuroFlow-Voice/                             # (母仓内对应 Project_NeuroFlo
 * **`v3` 跨 11 被试 3D 空间核基座与零/少样本新大脑迁移（Phase 3）**：满秩三维皮层空间核 `PerceiverCoordReadIn` 在完全未见新人类大脑 `sub-03` 上实现 **0 样本纯 3D 坐标直推 `VAD AUROC = 0.755`（全段 `MCD = 1.65 dB`）**，仅微调 `<0.25%` 参数（较从零训练节省 **`183–186 倍`**参数）即在 `sub-03`（10 词 `F1 = 0.584, r = 0.636`）与稀疏触点被试 `sub-08`（30 词 `F1 = 0.458` vs 从零训练 `0.333`）上超越单被试从零训练，并零重训直连冻结 Phase 1 `1-Step MeanFlow` 实现 **`~39 ms`** 实时发声；
 * **双时钟实时 `pylsl` 闭环合成与真人音色热切换**：`Mode S1` 端到端闭环总延迟 **`38.16 ms`**（`LSL` 跳延时 `0.322 ms`），`Mode S2` `v3` 端到端词提交闭环总延迟 **`149.05 ms`**（`LSL` 跳延时 `0.493 ms`）；
 * **`v4`（`T15 Brain-to-Voice 2025` 全量 37 Session · CUDA GPU 实测，见 [04 白皮书](./04_V4_BrainToVoice25_Evaluation_Report.md)）**：`8` 层 `d=512` `100 Hz` 三模态 `TriModalB2VFrontend` 在 `494` 条未见测试试次上取得 **`Raw PER = 14.27%`**、**`pitch_r = 0.7156`**、**`voicing_r = 0.8117`**（`lpc20_r = 0.4790`）；全静态单步 ONNX `Mode S1-Dense` 端到端闭环压至 **`32.17 ms`**（`MCD_prior = 1.995 dB`，单帧逐点 `ASR WER = 95.81%` 待继续攻关）；`Mode S2-v4` 达成 **`committed_text_wer = 8.18%`**、端到端真人男声 **`Wav2Vec2 WER = 26.64%`**（女声 **`35.71%`**）；留出未见日 `t15_day195`（`305` 试次）仅需 **`25` 句（`13.69 s`）** 即由 `15.62%` 校准至 **`14.07% PER`**。
+* **`v5`（`Plan A` · `LibriTTS-R 100h` 160 人 `2-Step MeanFlow` × 双语料前瞻协同 · Colab L4 实测，见 [05 白皮书](./05_V5_PlanA_DualCorpus_2StepMeanFlow_Report.md)）**：
+  * **Stage A1/A2（`100h` 160 说话人声学底座）**：`2-Step MeanFlow`（`NFE=2`）在 `48` 条未见常长句上将 `Wav2Vec2 / Whisper WER` 从 `1-Step` 的 `29.28% / 19.55%` 压至 **`19.39% / 14.38%`**（流式 `StreamingVocos` `Whisper = 14.29%`）；
+  * **Anchor I（`prospective_day195` · 严格 `<= 2024.02.15` 27 B2T + 37 B2V）**：`B2V25` 测试 `Raw PER` 降至 **`9.82%`**（`pitch_r = 0.7275, voicing_r = 0.8177`），完全未见留出日 `t15_day195` 仅 25 句（`12.99 s`）降至 **`8.51% PER`**（较 `v4` `-39.5%` rel）；`Mode S2-v5`（自然听感 `noise_scale = 0.15`）实现流式 **`Text WER = 6.03%`**、女声 2-Step **`Whisper WER = 9.98%`**（男声 `15.40%`，优于 `1-Step 16.88%`）；零 LM 帧同步 `Mode S1-Dense`（`DysarthricRefractoryPacer` + `1-Step ONNX`）达成 **`33.95 ms`** E2E / **`50.32% Whisper WER`**；
+  * **Anchor II（`prospective_2025_drift` · 严格 `<= 2025.01.10` 40 B2T + 37 B2V）**：`B2V25` 测试 `Raw PER` 进一步降至 **`9.71%`**；零 LM `Mode S1-Dense` 达 **`33.62 ms`** E2E / **`40.68% Whisper WER`**（`MCD = 2.865 dB`）；在 `5` 个未见 2025 慢性漂移月（`2025.01.12–04.13`）上，0-shot `Raw PER` 较 Anchor I 直降 **`17.49` pts**（`72.06% -> 54.57%`），50 句（`16.6 s`）校准均达 **`45.87% PER`**（`t15.2025.01.12` 达 **`32.67%`**, `t15.2025.04.13` 达 **`39.75%`**）。
 * **Colab CUDA GPU 跨硬件复现一致性核验**：同套 `v2 / v3` 流水线在 Colab CUDA GPU 重跑实现 `Phase 1 MCD_oracle = 2.94 dB`、`v3 Route 1` 728 句流式 `Text WER = 24.09%`、48 句端到端真人女声 `WER = 44.25%` 与 `Phase 3` 未见 `sub-03` 零样本 `VAD AUROC = 0.7697`。
 
 ---
