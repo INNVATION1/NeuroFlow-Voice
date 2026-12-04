@@ -7,6 +7,8 @@
 > * 第三代高懂度桥接与 11 被试跨脑基座报告（`v3 · Route 1 + Phase 3`）：[03_CrossSubject_And_HighIntelligibility_Report.md](./03_CrossSubject_And_HighIntelligibility_Report.md)
 > * 第四代 `T15 B2V25` 三模态与密集流报告（`v4 · F8–F11`）：[04_V4_BrainToVoice25_Evaluation_Report.md](./04_V4_BrainToVoice25_Evaluation_Report.md)
 > * 项目快速上手指南：[README.md](./README.md)
+> * 🤗 **Hugging Face 开源预训练权重**：[TYTYZhu/NeuroFlow-Voice-v5](https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v5)（一键拉取：[`scripts/download_v5_pretrained_weights.py`](./scripts/download_v5_pretrained_weights.py)）
+> * 🔊 **在线试听 v5 实测音频样本（`noise_scale = 0.15` × `utt00–utt04` 原文对照）**：[NeuroFlow-Voice Live Demo Pages](https://innvation1.github.io/NeuroFlow-Voice/#v5-audio-demo)
 
 ---
 

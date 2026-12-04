@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NeuroFlow-Voice | 45D SAPPI × 真人多说话人 1-Step MeanFlow 实时脑机语音基座</title>
+  <title>NeuroFlow-Voice | v5 100h 2-Step MeanFlow × 双语料前瞻实时脑机语音基座</title>
   <style>
     :root {
       --bg: #0c0f1d;
@@ -64,6 +64,11 @@
       background: rgba(52, 211, 153, 0.1);
       color: var(--good);
     }
+    .badge.hf {
+      border-color: rgba(251, 191, 36, 0.45);
+      background: rgba(251, 191, 36, 0.12);
+      color: var(--warn);
+    }
     h1 {
       margin: 0 0 0.75rem;
       font-size: clamp(1.75rem, 3.2vw, 2.5rem);
@@ -95,6 +100,11 @@
     }
     .btn.primary {
       background: linear-gradient(135deg, #7c3aed, #2563eb);
+      border-color: transparent;
+      color: #ffffff;
+    }
+    .btn.hf {
+      background: linear-gradient(135deg, #b45309, #d97706);
       border-color: transparent;
       color: #ffffff;
     }
@@ -271,6 +281,23 @@
       color: var(--muted);
       line-height: 1.45;
     }
+    details.archive-demo {
+      margin-top: 1.5rem;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: rgba(20, 26, 48, 0.65);
+      padding: 0.9rem 1.15rem;
+    }
+    details.archive-demo summary {
+      cursor: pointer;
+      font-weight: 600;
+      color: var(--accent-2);
+      font-size: 0.98rem;
+      user-select: none;
+    }
+    details.archive-demo[open] summary {
+      margin-bottom: 1rem;
+    }
     .diagram-frame {
       margin-top: 1.25rem;
       background: #0a0f1e;
@@ -319,60 +346,61 @@
     <header class="hero">
       <div class="badge-row">
         <span class="badge">0.0 ms Future Leakage</span>
-        <span class="badge">v4 S1-Dense ONNX: 32.17 ms</span>
-        <span class="badge">v4 Mode S2: 8.18% Text WER · 26.64% Voice WER</span>
-        <span class="badge">40-Speaker 1-Step MeanFlow</span>
-        <span class="badge">11-Subject 3D Perceiver</span>
+        <span class="badge">v5 Mode S2 Female Whisper WER: 9.98%</span>
+        <span class="badge">v5 Mode S1-Dense: 33.6 ms · Zero-LM Whisper 40.68%</span>
+        <span class="badge">160-Speaker 2-Step MeanFlow (noise=0.15)</span>
+        <span class="badge hf">🤗 Open Weights on Hugging Face</span>
       </div>
       <h1>NeuroFlow-Voice</h1>
       <p class="subtitle">
-        多头因果神经编码（<code>v3</code> 6L RoPE / <code>v4</code> 10 ms 三模态 8L <code>TriModalB2VFrontend</code>）× 被试无关 <code>45D SAPPI</code> &amp; 零步恒等密集残差 × 真人 40 说话人 <code>1-Step MeanFlow</code> 实时脑机语音基座，覆盖 45-Session 跨年漂移、11 被试 3D 跨脑迁移与 <em>Nature 2025</em> 37-Session <code>Brain-to-Voice 2025</code>。
+        多头因果神经编码（<code>v5</code> 双语料严格前瞻协同 8L <code>TriModalB2VFrontend</code> · <code>B2V25 + B2T25</code>）× 被试无关 <code>45D SAPPI</code> &amp; 零前瞻构音障碍不应期门控（<code>DysarthricRefractoryPacer</code>）× 真人 160 说话人 <code>LibriTTS-R 100h</code> <code>2-Step MeanFlow</code> 实时脑机语音基座。
       </p>
       <div class="cta-row">
-        <a class="btn primary" href="#v4-audio-demo">🔊 试听 v4 脑电合成语音 Demo</a>
+        <a class="btn primary" href="#v5-audio-demo">🔊 试听 v5 脑电合成语音 (ns=0.15)</a>
+        <a class="btn hf" href="https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v5" target="_blank" rel="noopener">🤗 Hugging Face 开源权重</a>
         <a class="btn" href="https://github.com/INNVATION1/NeuroFlow-Voice" target="_blank" rel="noopener">GitHub 源码仓库</a>
-        <a class="btn" href="https://github.com/INNVATION1/NeuroFlow-Voice/blob/main/04_V4_BrainToVoice25_Evaluation_Report.md" target="_blank" rel="noopener">v4 最新评测白皮书</a>
-        <a class="btn" href="https://github.com/INNVATION1/NeuroFlow-Voice/blob/main/00_Architecture_Spec.md" target="_blank" rel="noopener">架构与数学规格</a>
-        <a class="btn" href="https://github.com/INNVATION1/NeuroFlow-Voice/blob/main/03_CrossSubject_And_HighIntelligibility_Report.md" target="_blank" rel="noopener">v3 跨脑/桥接白皮书</a>
+        <a class="btn" href="https://github.com/INNVATION1/NeuroFlow-Voice/blob/main/05_V5_PlanA_DualCorpus_2StepMeanFlow_Report.md" target="_blank" rel="noopener">v5 技术白皮书</a>
+        <a class="btn" href="https://github.com/INNVATION1/NeuroFlow-Voice/blob/main/04_V4_BrainToVoice25_Evaluation_Report.md" target="_blank" rel="noopener">v4 白皮书</a>
         <a class="btn" href="https://innvation1.github.io/NeuroChimera-Stream/" target="_blank" rel="noopener">姊妹站：NeuroChimera-Stream</a>
         <a class="btn" href="https://github.com/INNVATION1/BCI-Research" target="_blank" rel="noopener">母仓：BCI-Research</a>
       </div>
     </header>
 
-    <section id="v4-audio-demo">
-      <h2>v4 实测脑电合成语音试听（T15 未见测试集 · 原文对照）</h2>
+    <section id="v5-audio-demo">
+      <h2>v5 实测脑电合成语音试听（Anchor I · 自然听感 <code>noise_scale = 0.15</code> · 原文对照）</h2>
       <div class="demo-banner">
-        <strong>全量无筛选连续试次展示（<code>utt00</code>–<code>utt04</code>）：</strong>
-        以下 5 句为 <em>Nature 2025</em> <code>T15 Brain-to-Voice 2025</code> 留出测试集（494 句，严格零未来前瞻）的<strong>前 5 条连续试次</strong>原始合成结果（未做挑选，如实包含 <code>utt01</code> 的单词替换错误与全部 <code>Mode S1-Dense</code> 直出对比）。同一段皮层内微电极神经活动同时展示：
-        ① <strong><code>Mode S2-v4</code> 男声（<code>#8297</code>）</strong>与 <strong>女声（<code>#4446</code>）</strong>（词边界流式 LM + 因果韵律 + <code>1-Step MeanFlow</code> 零重训音色热切换）；
-        ② <strong><code>Mode S1-Dense</code> ONNX 帧同步（<code>32.17 ms</code>）</strong>（0 ms 前瞻直出，忠实保留受试者原始构音障碍慢语速节律）。
+        <strong>全量无筛选连续试次展示（<code>utt00</code>–<code>utt04</code> · 严格因果 <code>&lt;= 2024.02.15</code> 前瞻锚点）：</strong>
+        以下 5 句为 <em>Nature 2025</em> <code>T15 Brain-to-Voice 2025</code> 未见测试集前 5 条连续试次原始合成结果（未做挑选，所有轨统一锁定自然听感 <code>noise_scale = 0.15</code>，仅做纯标量响度对齐至 <code>-18 dBFS</code> 以便耳机舒适盲听）。同一段皮层微电极信号同时展示：
+        ① <strong><code>Mode S2-v5</code> 女声（<code>#7059</code>）</strong>与<strong>男声（<code>#8297</code>）</strong>（<code>160</code> 说话人 <code>2-Step MeanFlow</code> + Stage 3A 跨韵律蒸馏 + 流式词束 LM，全集女声 <strong>Whisper WER 9.98%</strong>，本组 5 句全对）；
+        ② <strong><code>Mode S1-Dense</code> 零 LM 帧同步（<code>33.95 ms</code> E2E）</strong>（<code>1-Step ONNX</code> + 零前瞻 <code>DysarthricRefractoryPacer</code> 实时截断 ALS 慢语速卡滞，时长由 v4 的 <code>5–14 s</code> 压缩至自然语速 <code>1.0–2.9 s</code>）。
       </div>
 
       <div class="demo-list">
         <article class="utt-card">
           <div class="utt-header">
             <h3 class="utt-gt"><span class="utt-id">utt00</span>“My nurse is not good.”</h3>
-            <span class="utt-pill">S2 Text WER: 0% · Exact Match</span>
+            <span class="utt-pill">S2 Text WER: 0% · Female Whisper &amp; W2V2: 0%</span>
           </div>
           <p class="utt-transcript-row">
-            <span><strong>Mode S2-v4 流式词束解码：</strong><code>my nurse is not good</code></span>
-            <span><strong>第三方 Wav2Vec2 验听（女声）：</strong><code>MATNURSE IS NOT GOOD</code></span>
+            <span><strong>Mode S2-v5 流式词束解码：</strong><code>my nurse is not good</code></span>
+            <span><strong>Mode S2 女声 Whisper：</strong><code>My nurse is not good.</code></span>
+            <span><strong>Mode S1 零 LM Whisper：</strong><code>That nurse is not good.</code></span>
           </p>
           <div class="track-grid">
-            <div class="track-box male">
-              <div class="track-label"><span>Mode S2-v4 · 男声 #8297</span><span class="track-dur">1.25 s · 24 kHz</span></div>
-              <audio controls preload="metadata" src="assets/audio/v4/utt00_mode_s2_M.m4a"></audio>
-              <p class="track-note">词边界自然语速 · 1-Step MeanFlow 合成</p>
-            </div>
             <div class="track-box female">
-              <div class="track-label"><span>Mode S2-v4 · 女声 #4446</span><span class="track-dur">1.25 s · 24 kHz</span></div>
-              <audio controls preload="metadata" src="assets/audio/v4/utt00_mode_s2_F.m4a"></audio>
-              <p class="track-note">同一段脑电零重训热切换女声音色</p>
+              <div class="track-label"><span>Mode S2-v5 · 女声 #7059</span><span class="track-dur">1.30 s · 2-Step</span></div>
+              <audio controls preload="metadata" src="assets/audio/v5/utt00_mode_s2_2step_F.m4a"></audio>
+              <p class="track-note">Whisper: "My nurse is not good." · W2V2: 0% WER</p>
+            </div>
+            <div class="track-box male">
+              <div class="track-label"><span>Mode S2-v5 · 男声 #8297</span><span class="track-dur">1.30 s · 2-Step</span></div>
+              <audio controls preload="metadata" src="assets/audio/v5/utt00_mode_s2_2step_M.m4a"></audio>
+              <p class="track-note">零重训音色热切换 · W2V2: "MY NURSE IS NOT GOOD"</p>
             </div>
             <div class="track-box s1">
-              <div class="track-label"><span>Mode S1-Dense · 帧同步</span><span class="track-dur">9.99 s · 32 ms</span></div>
-              <audio controls preload="metadata" src="assets/audio/v4/utt00_mode_s1_dense_F.m4a"></audio>
-              <p class="track-note">0 ms 前瞻直出 · W2V2: "I NURSE IS A DO"</p>
+              <div class="track-label"><span>Mode S1-Dense · 零 LM 帧同步</span><span class="track-dur">1.54 s · 33.9 ms</span></div>
+              <audio controls preload="metadata" src="assets/audio/v5/utt00_mode_s1_dense_1step_M.m4a"></audio>
+              <p class="track-note">0 ms 前瞻 + 不应期门控 · Whisper: "That nurse is not good."</p>
             </div>
           </div>
         </article>
@@ -380,27 +408,27 @@
         <article class="utt-card">
           <div class="utt-header">
             <h3 class="utt-gt"><span class="utt-id">utt01</span>“Closer please.”</h3>
-            <span class="utt-pill warn">Honest Error Case · 1-Word Sub</span>
+            <span class="utt-pill">v4 Error Fixed! · S2 Text &amp; Whisper: 0%</span>
           </div>
           <p class="utt-transcript-row">
-            <span><strong>Mode S2-v4 流式词束解码：</strong><code>classes please</code></span>
-            <span><strong>第三方 Wav2Vec2 验听（女声）：</strong><code>PLASIS PLEASE</code></span>
+            <span><strong>Mode S2-v5 流式词束解码：</strong><code>closer please</code>（修复 v4 误识 <code>classes please</code>）</span>
+            <span><strong>男女声 Whisper：</strong><code>Closer please.</code></span>
           </p>
           <div class="track-grid">
-            <div class="track-box male">
-              <div class="track-label"><span>Mode S2-v4 · 男声 #8297</span><span class="track-dur">1.00 s · 24 kHz</span></div>
-              <audio controls preload="metadata" src="assets/audio/v4/utt01_mode_s2_M.m4a"></audio>
-              <p class="track-note">诚实呈现近音词替换（Closer → classes）</p>
-            </div>
             <div class="track-box female">
-              <div class="track-label"><span>Mode S2-v4 · 女声 #4446</span><span class="track-dur">1.00 s · 24 kHz</span></div>
-              <audio controls preload="metadata" src="assets/audio/v4/utt01_mode_s2_F.m4a"></audio>
-              <p class="track-note">同一段脑电零重训热切换女声音色</p>
+              <div class="track-label"><span>Mode S2-v5 · 女声 #7059</span><span class="track-dur">0.98 s · 2-Step</span></div>
+              <audio controls preload="metadata" src="assets/audio/v5/utt01_mode_s2_2step_F.m4a"></audio>
+              <p class="track-note">Whisper: "Closer please." · 辅音 /kl/ 与 /pl/ 清晰还原</p>
+            </div>
+            <div class="track-box male">
+              <div class="track-label"><span>Mode S2-v5 · 男声 #8297</span><span class="track-dur">0.98 s · 2-Step</span></div>
+              <audio controls preload="metadata" src="assets/audio/v5/utt01_mode_s2_2step_M.m4a"></audio>
+              <p class="track-note">Whisper: "Closer please." · 自然男声语调</p>
             </div>
             <div class="track-box s1">
-              <div class="track-label"><span>Mode S1-Dense · 帧同步</span><span class="track-dur">5.28 s · 32 ms</span></div>
-              <audio controls preload="metadata" src="assets/audio/v4/utt01_mode_s1_dense_F.m4a"></audio>
-              <p class="track-note">0 ms 前瞻直出 · W2V2: "AH SE ALI"</p>
+              <div class="track-label"><span>Mode S1-Dense · 零 LM 帧同步</span><span class="track-dur">0.99 s · 33.9 ms</span></div>
+              <audio controls preload="metadata" src="assets/audio/v5/utt01_mode_s1_dense_1step_M.m4a"></audio>
+              <p class="track-note">零词等直出（原 5.3 s → 0.99 s）· Whisper: "Caster, please."</p>
             </div>
           </div>
         </article>
@@ -408,27 +436,27 @@
         <article class="utt-card">
           <div class="utt-header">
             <h3 class="utt-gt"><span class="utt-id">utt02</span>“Tell my family I am not comfortable.”</h3>
-            <span class="utt-pill">S2 Text WER: 0% · Long Sentence (7 Words)</span>
+            <span class="utt-pill">7-Word Long Sentence · Both Genders Whisper: 0%</span>
           </div>
           <p class="utt-transcript-row">
-            <span><strong>Mode S2-v4 流式词束解码：</strong><code>tell my family i am not comfortable</code></span>
-            <span><strong>第三方 Wav2Vec2 验听（女声）：</strong><code>KILL MY FAMILY I AM NOT COMFORTABLE</code></span>
+            <span><strong>Mode S2-v5 流式词束解码：</strong><code>tell my family i am not comfortable</code></span>
+            <span><strong>男女声 Whisper：</strong><code>Tell my family I am not comfortable.</code></span>
           </p>
           <div class="track-grid">
-            <div class="track-box male">
-              <div class="track-label"><span>Mode S2-v4 · 男声 #8297</span><span class="track-dur">2.33 s · 24 kHz</span></div>
-              <audio controls preload="metadata" src="assets/audio/v4/utt02_mode_s2_M.m4a"></audio>
-              <p class="track-note">7 词临床长句自然韵律连贯发声</p>
-            </div>
             <div class="track-box female">
-              <div class="track-label"><span>Mode S2-v4 · 女声 #4446</span><span class="track-dur">2.33 s · 24 kHz</span></div>
-              <audio controls preload="metadata" src="assets/audio/v4/utt02_mode_s2_F.m4a"></audio>
-              <p class="track-note">同一段脑电零重训热切换女声音色</p>
+              <div class="track-label"><span>Mode S2-v5 · 女声 #7059</span><span class="track-dur">2.33 s · 2-Step</span></div>
+              <audio controls preload="metadata" src="assets/audio/v5/utt02_mode_s2_2step_F.m4a"></audio>
+              <p class="track-note">7 词临床长句跨词连贯韵律 · Whisper 0% WER</p>
+            </div>
+            <div class="track-box male">
+              <div class="track-label"><span>Mode S2-v5 · 男声 #8297</span><span class="track-dur">2.33 s · 2-Step</span></div>
+              <audio controls preload="metadata" src="assets/audio/v5/utt02_mode_s2_2step_M.m4a"></audio>
+              <p class="track-note">7 词临床长句自然男声 · Whisper 0% WER</p>
             </div>
             <div class="track-box s1">
-              <div class="track-label"><span>Mode S1-Dense · 帧同步</span><span class="track-dur">13.76 s · 32 ms</span></div>
-              <audio controls preload="metadata" src="assets/audio/v4/utt02_mode_s1_dense_F.m4a"></audio>
-              <p class="track-note">0 ms 前瞻直出 · 原始 13.8 s 慢语速试次</p>
+              <div class="track-label"><span>Mode S1-Dense · 零 LM 帧同步</span><span class="track-dur">2.89 s · 33.9 ms</span></div>
+              <audio controls preload="metadata" src="assets/audio/v5/utt02_mode_s1_dense_1step_M.m4a"></audio>
+              <p class="track-note">原 13.8 s 卡滞压缩至 2.89 s · Whisper: "You're my family. I am not in for good."</p>
             </div>
           </div>
         </article>
@@ -436,27 +464,27 @@
         <article class="utt-card">
           <div class="utt-header">
             <h3 class="utt-gt"><span class="utt-id">utt03</span>“You feel good.”</h3>
-            <span class="utt-pill">S2 Text WER: 0% · Exact Match</span>
+            <span class="utt-pill">S2 Text WER: 0% · Female Whisper &amp; W2V2: 0%</span>
           </div>
           <p class="utt-transcript-row">
-            <span><strong>Mode S2-v4 流式词束解码：</strong><code>you feel good</code></span>
-            <span><strong>第三方 Wav2Vec2 验听（女声）：</strong><code>YOU FEEL A GOOD</code></span>
+            <span><strong>Mode S2-v5 流式词束解码：</strong><code>you feel good</code></span>
+            <span><strong>Mode S2 女声双裁判：</strong><code>You feel good.</code> / <code>YOU FEEL GOOD</code></span>
           </p>
           <div class="track-grid">
-            <div class="track-box male">
-              <div class="track-label"><span>Mode S2-v4 · 男声 #8297</span><span class="track-dur">0.82 s · 24 kHz</span></div>
-              <audio controls preload="metadata" src="assets/audio/v4/utt03_mode_s2_M.m4a"></audio>
-              <p class="track-note">短句自然语调与清辅音 /f/ 清晰还原</p>
-            </div>
             <div class="track-box female">
-              <div class="track-label"><span>Mode S2-v4 · 女声 #4446</span><span class="track-dur">0.82 s · 24 kHz</span></div>
-              <audio controls preload="metadata" src="assets/audio/v4/utt03_mode_s2_F.m4a"></audio>
-              <p class="track-note">同一段脑电零重训热切换女声音色</p>
+              <div class="track-label"><span>Mode S2-v5 · 女声 #7059</span><span class="track-dur">0.89 s · 2-Step</span></div>
+              <audio controls preload="metadata" src="assets/audio/v5/utt03_mode_s2_2step_F.m4a"></audio>
+              <p class="track-note">Whisper &amp; Wav2Vec2 双裁判均 0% WER</p>
+            </div>
+            <div class="track-box male">
+              <div class="track-label"><span>Mode S2-v5 · 男声 #8297</span><span class="track-dur">0.89 s · 2-Step</span></div>
+              <audio controls preload="metadata" src="assets/audio/v5/utt03_mode_s2_2step_M.m4a"></audio>
+              <p class="track-note">Whisper: "You feel good." · 自然清擦音 /f/</p>
             </div>
             <div class="track-box s1">
-              <div class="track-label"><span>Mode S1-Dense · 帧同步</span><span class="track-dur">6.56 s · 32 ms</span></div>
-              <audio controls preload="metadata" src="assets/audio/v4/utt03_mode_s1_dense_F.m4a"></audio>
-              <p class="track-note">0 ms 前瞻直出 · W2V2: "YE PFAEL PO"</p>
+              <div class="track-label"><span>Mode S1-Dense · 零 LM 帧同步</span><span class="track-dur">1.01 s · 33.9 ms</span></div>
+              <audio controls preload="metadata" src="assets/audio/v5/utt03_mode_s1_dense_1step_M.m4a"></audio>
+              <p class="track-note">原 6.56 s 压缩至 1.01 s · Whisper: "You'd feel good."</p>
             </div>
           </div>
         </article>
@@ -464,132 +492,224 @@
         <article class="utt-card">
           <div class="utt-header">
             <h3 class="utt-gt"><span class="utt-id">utt04</span>“What do you tell my nurse?”</h3>
-            <span class="utt-pill">S2 Text WER: 0% · Female W2V2 WER: 0%</span>
+            <span class="utt-pill">S2 Female Whisper: 0% · Male W2V2: 0%</span>
           </div>
           <p class="utt-transcript-row">
-            <span><strong>Mode S2-v4 流式词束解码：</strong><code>what do you tell my nurse</code></span>
-            <span><strong>第三方 Wav2Vec2 验听（女声）：</strong><code>WHAT DO YOU TELL MY NURSE</code></span>
+            <span><strong>Mode S2-v5 流式词束解码：</strong><code>what do you tell my nurse</code></span>
+            <span><strong>Mode S1 零 LM Whisper：</strong><code>What did you tell my nurse?</code>（5/6 词命中）</span>
           </p>
           <div class="track-grid">
-            <div class="track-box male">
-              <div class="track-label"><span>Mode S2-v4 · 男声 #8297</span><span class="track-dur">1.46 s · 24 kHz</span></div>
-              <audio controls preload="metadata" src="assets/audio/v4/utt04_mode_s2_M.m4a"></audio>
-              <p class="track-note">疑问句全词准确，高自然度真人男声</p>
-            </div>
             <div class="track-box female">
-              <div class="track-label"><span>Mode S2-v4 · 女声 #4446</span><span class="track-dur">1.46 s · 24 kHz</span></div>
-              <audio controls preload="metadata" src="assets/audio/v4/utt04_mode_s2_F.m4a"></audio>
-              <p class="track-note">第三方 Wav2Vec2 声学识别 0% WER 全对</p>
+              <div class="track-label"><span>Mode S2-v5 · 女声 #7059</span><span class="track-dur">1.48 s · 2-Step</span></div>
+              <audio controls preload="metadata" src="assets/audio/v5/utt04_mode_s2_2step_F.m4a"></audio>
+              <p class="track-note">Whisper: "What do you tell my nurse?" · 疑问语调自然</p>
+            </div>
+            <div class="track-box male">
+              <div class="track-label"><span>Mode S2-v5 · 男声 #8297</span><span class="track-dur">1.48 s · 2-Step</span></div>
+              <audio controls preload="metadata" src="assets/audio/v5/utt04_mode_s2_2step_M.m4a"></audio>
+              <p class="track-note">W2V2: "WHAT DO YOU TELL MY NURSE" (0% WER)</p>
             </div>
             <div class="track-box s1">
-              <div class="track-label"><span>Mode S1-Dense · 帧同步</span><span class="track-dur">10.95 s · 32 ms</span></div>
-              <audio controls preload="metadata" src="assets/audio/v4/utt04_mode_s1_dense_F.m4a"></audio>
-              <p class="track-note">可清晰听到受试者逐词慢速节奏 · W2V2: "WELL O YOU ELL MI MERERS"</p>
+              <div class="track-label"><span>Mode S1-Dense · 零 LM 帧同步</span><span class="track-dur">1.79 s · 33.9 ms</span></div>
+              <audio controls preload="metadata" src="assets/audio/v5/utt04_mode_s1_dense_1step_M.m4a"></audio>
+              <p class="track-note">0 ms 前瞻直出（原 10.95 s → 1.79 s）· Whisper: "What did you tell my nurse?"</p>
             </div>
           </div>
         </article>
       </div>
+
+      <details id="v4-audio-demo" class="archive-demo">
+        <summary>📂 展开对比上一代 v4 原始脑电合成基线（40 说话人 1-Step MeanFlow · 无构音障碍门控）</summary>
+        <div class="demo-banner">
+          <strong>历史对照（v4 · <code>utt00</code>–<code>utt04</code>）：</strong>
+          保留完整 <code>v4</code> 试听样本，便于直接 AB 听感对比 <code>v5</code> 在 <code>utt01</code> 解码纠错、<code>160</code> 说话人 <code>2-Step</code> 音质清晰度，以及 <code>Mode S1-Dense</code> 实时节律压缩（<code>5–14 s → 1–3 s</code>）上的显著提升。
+        </div>
+        <div class="demo-list">
+          <article class="utt-card">
+            <div class="utt-header">
+              <h3 class="utt-gt"><span class="utt-id">v4 · utt00</span>“My nurse is not good.”</h3>
+              <span class="utt-pill">S2 Text WER: 0%</span>
+            </div>
+            <div class="track-grid">
+              <div class="track-box male">
+                <div class="track-label"><span>Mode S2-v4 · 男声 #8297</span><span class="track-dur">1.25 s · 1-Step</span></div>
+                <audio controls preload="metadata" src="assets/audio/v4/utt00_mode_s2_M.m4a"></audio>
+              </div>
+              <div class="track-box female">
+                <div class="track-label"><span>Mode S2-v4 · 女声 #4446</span><span class="track-dur">1.25 s · 1-Step</span></div>
+                <audio controls preload="metadata" src="assets/audio/v4/utt00_mode_s2_F.m4a"></audio>
+              </div>
+              <div class="track-box s1">
+                <div class="track-label"><span>Mode S1-Dense (v4)</span><span class="track-dur">9.99 s · 32 ms</span></div>
+                <audio controls preload="metadata" src="assets/audio/v4/utt00_mode_s1_dense_F.m4a"></audio>
+              </div>
+            </div>
+          </article>
+          <article class="utt-card">
+            <div class="utt-header">
+              <h3 class="utt-gt"><span class="utt-id">v4 · utt01</span>“Closer please.”</h3>
+              <span class="utt-pill warn">v4 1-Word Sub: classes please</span>
+            </div>
+            <div class="track-grid">
+              <div class="track-box male">
+                <div class="track-label"><span>Mode S2-v4 · 男声 #8297</span><span class="track-dur">1.00 s · 1-Step</span></div>
+                <audio controls preload="metadata" src="assets/audio/v4/utt01_mode_s2_M.m4a"></audio>
+              </div>
+              <div class="track-box female">
+                <div class="track-label"><span>Mode S2-v4 · 女声 #4446</span><span class="track-dur">1.00 s · 1-Step</span></div>
+                <audio controls preload="metadata" src="assets/audio/v4/utt01_mode_s2_F.m4a"></audio>
+              </div>
+              <div class="track-box s1">
+                <div class="track-label"><span>Mode S1-Dense (v4)</span><span class="track-dur">5.28 s · 32 ms</span></div>
+                <audio controls preload="metadata" src="assets/audio/v4/utt01_mode_s1_dense_F.m4a"></audio>
+              </div>
+            </div>
+          </article>
+          <article class="utt-card">
+            <div class="utt-header">
+              <h3 class="utt-gt"><span class="utt-id">v4 · utt02</span>“Tell my family I am not comfortable.”</h3>
+              <span class="utt-pill">S2 Text WER: 0%</span>
+            </div>
+            <div class="track-grid">
+              <div class="track-box male">
+                <div class="track-label"><span>Mode S2-v4 · 男声 #8297</span><span class="track-dur">2.33 s · 1-Step</span></div>
+                <audio controls preload="metadata" src="assets/audio/v4/utt02_mode_s2_M.m4a"></audio>
+              </div>
+              <div class="track-box female">
+                <div class="track-label"><span>Mode S2-v4 · 女声 #4446</span><span class="track-dur">2.33 s · 1-Step</span></div>
+                <audio controls preload="metadata" src="assets/audio/v4/utt02_mode_s2_F.m4a"></audio>
+              </div>
+              <div class="track-box s1">
+                <div class="track-label"><span>Mode S1-Dense (v4)</span><span class="track-dur">13.76 s · 32 ms</span></div>
+                <audio controls preload="metadata" src="assets/audio/v4/utt02_mode_s1_dense_F.m4a"></audio>
+              </div>
+            </div>
+          </article>
+          <article class="utt-card">
+            <div class="utt-header">
+              <h3 class="utt-gt"><span class="utt-id">v4 · utt03</span>“You feel good.”</h3>
+              <span class="utt-pill">S2 Text WER: 0%</span>
+            </div>
+            <div class="track-grid">
+              <div class="track-box male">
+                <div class="track-label"><span>Mode S2-v4 · 男声 #8297</span><span class="track-dur">0.82 s · 1-Step</span></div>
+                <audio controls preload="metadata" src="assets/audio/v4/utt03_mode_s2_M.m4a"></audio>
+              </div>
+              <div class="track-box female">
+                <div class="track-label"><span>Mode S2-v4 · 女声 #4446</span><span class="track-dur">0.82 s · 1-Step</span></div>
+                <audio controls preload="metadata" src="assets/audio/v4/utt03_mode_s2_F.m4a"></audio>
+              </div>
+              <div class="track-box s1">
+                <div class="track-label"><span>Mode S1-Dense (v4)</span><span class="track-dur">6.56 s · 32 ms</span></div>
+                <audio controls preload="metadata" src="assets/audio/v4/utt03_mode_s1_dense_F.m4a"></audio>
+              </div>
+            </div>
+          </article>
+          <article class="utt-card">
+            <div class="utt-header">
+              <h3 class="utt-gt"><span class="utt-id">v4 · utt04</span>“What do you tell my nurse?”</h3>
+              <span class="utt-pill">S2 Text WER: 0%</span>
+            </div>
+            <div class="track-grid">
+              <div class="track-box male">
+                <div class="track-label"><span>Mode S2-v4 · 男声 #8297</span><span class="track-dur">1.46 s · 1-Step</span></div>
+                <audio controls preload="metadata" src="assets/audio/v4/utt04_mode_s2_M.m4a"></audio>
+              </div>
+              <div class="track-box female">
+                <div class="track-label"><span>Mode S2-v4 · 女声 #4446</span><span class="track-dur">1.46 s · 1-Step</span></div>
+                <audio controls preload="metadata" src="assets/audio/v4/utt04_mode_s2_F.m4a"></audio>
+              </div>
+              <div class="track-box s1">
+                <div class="track-label"><span>Mode S1-Dense (v4)</span><span class="track-dur">10.95 s · 32 ms</span></div>
+                <audio controls preload="metadata" src="assets/audio/v4/utt04_mode_s1_dense_F.m4a"></audio>
+              </div>
+            </div>
+          </article>
+        </div>
+      </details>
     </section>
 
     <section>
       <h2>四层全解耦实时语音基座架构</h2>
       <div class="grid">
         <article class="card">
-          <h3>1. 可插拔空间读入层</h3>
-          <p>支持跨日仿射 <code>SessionAffineReadIn</code>、非线性低秩残差 <code>LoRAResidualSessionReadIn</code> + 无监督因果熵最小化 TTA，以及满秩 3D 皮层连续核 <code>PerceiverCoordReadIn</code>。</p>
+          <h3>1. 双语料前瞻与跨脑读入层</h3>
+          <p>支持双语料共享锚点 <code>SharedAnchorDualCorpusReadIn</code>（<code>B2V25 + B2T25</code>）、非线性低秩 <code>LoRAResidualSessionReadIn</code>，以及满秩 3D 皮层空间核 <code>PerceiverCoordReadIn</code>。</p>
         </article>
         <article class="card">
-          <h3>2. 纵向/跨脑因果主干</h3>
-          <p>6 层 <code>d=384</code> RoPE 环形 <code>KV-Cache</code> 滑窗因果 Transformer，支持纵向 <code>Masked Neural Span SSL</code> 自监督预训练与软音素/韵律多任务联合表征。</p>
+          <h3>2. 三模态双尺度因果主干</h3>
+          <p>8 层 <code>d=512</code> RoPE 环形 <code>KV-Cache</code> 滑窗因果 Transformer，联合监督 <code>100 Hz</code> LPCNet、<code>50 Hz</code> RVQ/音素/韵律与 <code>12.5 Hz</code> CTC + <code>Masked Neural Span SSL</code>。</p>
         </article>
         <article class="card">
-          <h3>3. 45D SAPPI 双时钟接口</h3>
-          <p><code>Mode S1</code>（<code>38.16 ms</code> <code>pylsl</code> 帧同步听觉反馈）与 <code>Mode S2</code>（<code>149.05 ms</code> 词边界自然语速轨 + 因果韵律预测器 + 词内犹豫吸收前缀树词级 LM）。</p>
+          <h3>3. 45D SAPPI × 构音障碍门控</h3>
+          <p><code>Mode S1-Dense</code>（<code>33.6 ms</code> E2E + <code>0 ms</code> 前瞻 <code>DysarthricRefractoryPacer</code>）与 <code>Mode S2-v5</code>（跨词状态保持因果韵律 + 零泄露 3 层前缀树 <code>CausalWordLM</code>）。</p>
         </article>
         <article class="card">
-          <h3>4. 1-Step MeanFlow 声学底座</h3>
-          <p>在 <code>LibriTTS-R</code> 25h 40 位平衡男女说话人语料上预训练并永久冻结，支持 Space A（ONNX <code>StreamingVocos</code>）与 Space B（<code>Mimi 64D</code>）及男女音色零重训热切换。</p>
+          <h3>4. 160 说话人 2-Step MeanFlow</h3>
+          <p>在 <code>LibriTTS-R 100h</code>（160 位平衡男女声）上经可微声学可懂度损失与无教师 Polish 训练，支持 <code>Stage 3A</code> 跨韵律蒸馏、<code>Stage 3B</code> 有界残差 Gated-LoRA 与男女音色零重训热切换。</p>
         </article>
       </div>
       <figure class="diagram-frame">
-        <img src="assets/neuroflow_architecture.svg" alt="NeuroFlow-Voice v1-v4 End-to-End Real-Time Causal Architecture" loading="lazy" />
-        <figcaption class="diagram-caption">图 1：NeuroFlow-Voice v1–v4 端到端六级因果流式架构（3D 空间核读入 × 100 Hz 三模态 / 双尺度 RoPE Transformer × 45D SAPPI / 密集残差 × 1-Step MeanFlow 静态 ONNX × 双声学空间）。</figcaption>
+        <img src="assets/neuroflow_architecture.svg" alt="NeuroFlow-Voice End-to-End Real-Time Causal Architecture" loading="lazy" />
+        <figcaption class="diagram-caption">图 1：NeuroFlow-Voice 端到端六级因果流式架构（可插拔空间读入 × 100 Hz 三模态 / 双尺度 RoPE Transformer × 45D SAPPI / 构音障碍门控 × 1/2-Step MeanFlow 静态 ONNX × 双声学空间）。</figcaption>
       </figure>
     </section>
 
     <section>
-      <h2>全阶段解耦训练与跨脑迁移流程（v1 → v4）</h2>
-      <div class="grid">
-        <article class="card">
-          <h3>Phase 1 · 真人声学先验</h3>
-          <p>在 <code>LibriTTS-R</code> 25h（40 说话人）上蒸馏有界 <code>1-Step MeanFlow</code> 声学底座，训练完成后<strong>永久冻结</strong>供所有神经阶段复用。</p>
-        </article>
-        <article class="card">
-          <h3>Phase 2 · 纵向基础模型</h3>
-          <p>在 <code>T15</code> 45-Session（跨 16 个月）上运行无监督 <code>Masked Neural Span SSL</code> 与多任务音素/韵律解码，并用 50 句完成跨月校准。</p>
-        </article>
-        <article class="card">
-          <h3>v3 Route 1 + Phase 3</h3>
-          <p>零重训升级因果韵律/词束 LM 与 <code>LoRA + 熵 TTA</code>（WER 直降 35.41 pts），并跨 11 被试训练 3D <code>PerceiverCoordReadIn</code>（微调 <code>&lt;0.25%</code> 参数）。</p>
-        </article>
-        <article class="card">
-          <h3>v4 · Brain2Voice 2.0 密集流</h3>
-          <p>扩展至 <em>Nature 2025</em> <code>T15 B2V25</code> 37 Session（<code>10 ms</code>），以 8L 三模态编码 + 零步恒等 <code>PriorAnchoredDenseMeanFlow</code> 达成 <code>8.18%</code> Text WER 与 <code>32.17 ms</code> ONNX 闭环。</p>
-        </article>
-      </div>
-      <figure class="diagram-frame">
-        <img src="assets/neuroflow_training_pipeline.svg" alt="NeuroFlow-Voice Full-Stage Decoupled Training and Adaptation Pipeline" loading="lazy" />
-        <figcaption class="diagram-caption">图 2：Phase 1 → Phase 2 → v3 Route 1 → v3 Phase 3 → v4 Brain-to-Voice 2025 全阶段解耦训练、参数冻结策略与零泄露防线全览。</figcaption>
-      </figure>
-    </section>
-
-    <section>
-      <h2>核心实测指标里程碑（v1 → v2 → v3 → v4）</h2>
+      <h2>核心实测指标里程碑（v1 → v4 → v5 双时间锚点）</h2>
       <div class="grid" style="margin-bottom: 1rem;">
         <div class="card">
-          <div class="kpi">8.18% / 26.64%</div>
-          <p><strong>v4 Mode S2-v4</strong>（37-Sess <code>B2V25</code> CUDA）：流式 <code>Text WER</code> 与端到端真人男声 <code>Wav2Vec2 WER</code>（女声 <code>35.71%</code>）</p>
+          <div class="kpi">6.03% / 9.98%</div>
+          <p><strong>v5 Anchor I Mode S2</strong>（<code>noise_scale=0.15</code>）：流式 <code>Text WER</code> 与端到端真人女声 2-Step <code>Whisper WER</code>（男声 <code>15.40%</code>）</p>
         </div>
         <div class="card">
-          <div class="kpi">32.17 ms</div>
-          <p><strong>v4 Mode S1-Dense</strong> 全静态单步 <code>ONNX</code> 端到端估算中位延迟（<code>MCD_prior = 1.995 dB</code>，严格 <code>0.0</code> 未来前瞻）</p>
+          <div class="kpi">33.62 ms / 40.68%</div>
+          <p><strong>v5 Anchor II Mode S1-Dense</strong> 零词等、零 LM 帧同步 CPU ONNX 端到端延迟与 <code>Whisper WER</code>（<code>MCD=2.87 dB</code>）</p>
         </div>
         <div class="card">
-          <div class="kpi">0.716 / 0.812</div>
-          <p><strong>v4 Stage 1</strong> <code>100 Hz</code> 三模态前端 <code>pitch_r</code> 与 <code>voicing_r</code>（<code>Raw PER 14.27%</code>，留出日 <code>day195</code> 25 句校准达 <code>14.07%</code>）</p>
+          <div class="kpi">9.71% / 8.51%</div>
+          <p><strong>v5 Stage 1</strong> <code>B2V25</code> 测试 <code>Raw PER</code> 与 Anchor I 严格前瞻未见日 <code>t15_day195</code> 25 句（<code>13 s</code>）校准 <code>PER</code></p>
         </div>
         <div class="card">
-          <div class="kpi">5.56% / 0.770</div>
-          <p><strong>Phase 1</strong> 最佳说话人 <code>WER 5.56%</code>（<code>MCD_oracle 2.94 dB</code>）与 <strong>Phase 3</strong> 未见新脑 <code>sub-03</code> 零样本 <code>VAD AUROC 0.770</code></p>
+          <div class="kpi">-17.49 pts PER</div>
+          <p><strong>v5 Anchor II 2025 慢性漂移</strong>：5 个未见 2025 会话 0-shot <code>PER</code> 降至 <code>54.57%</code>，50 句（<code>16.6 s</code>）均值 <code>45.87%</code>（<code>01.12</code> 达 <code>32.67%</code>）</p>
         </div>
       </div>
       <table>
         <thead>
-          <tr><th>阶段 / 模块</th><th>任务与实验设置</th><th>关键实测结果</th></tr>
+          <tr><th>代际与阶段</th><th>语料与实验锚点</th><th>关键实测结果</th></tr>
         </thead>
         <tbody>
-          <tr><td><strong>Phase 1</strong> · 声学先验底座</td><td><code>LibriTTS-R</code> 25h 40 说话人 Space A 1-Step MeanFlow</td><td><code>MCD_oracle = 2.94–2.97 dB</code> · <code>MCD_human = 3.64–3.66 dB</code></td></tr>
-          <tr><td><strong>Phase 2</strong> · 纵向预训练</td><td><code>T15 B2T25</code> 40-Session + Longitudinal SSL</td><td>6-Sess 同源子集 <code>PER</code> 18.72% → <strong>14.04%</strong>（Colab 无 SSL 13.22%）</td></tr>
-          <tr><td><strong>v3 Route 1</strong> · 高懂度桥接</td><td>728 句未见测试集前缀树束 LM + 因果韵律 + LoRA TTA</td><td><code>Text WER</code> → <strong>24.09%–26.11%</strong> · 语音 <code>WER</code> → <strong>44.25%–45.81%</strong></td></tr>
-          <tr><td><strong>v3 Phase 3</strong> · 11 被试跨脑</td><td>10 位 <code>3D-sEEG</code> + <code>T15</code>，微调 &lt; 0.25% 参数</td><td>未见 <code>sub-03</code> 零样本 <code>VAD AUROC = 0.755–0.770</code>（节省 <code>183–186×</code> 参数）</td></tr>
-          <tr><td><strong>v4 Stage 1–2</strong> · 10 ms 密集流</td><td><em>Nature 2025</em> <code>T15 B2V25</code> 37 Session（7,196 train / 494 test）</td><td><code>Raw PER = 14.27%</code> · <code>pitch_r = 0.7156</code> · <code>voicing_r = 0.8117</code> · <code>S1-Dense ONNX 32.17 ms</code></td></tr>
-          <tr><td><strong>v4 Mode S2 &amp; day195</strong></td><td>流式词束 LM 真人发声 + 未见留出日 <code>t15_day195</code>（305 试次）</td><td><code>Text WER = 8.18%</code> · 男/女声 <code>WER = 26.64% / 35.71%</code> · 25 句（13.7 s）校准 <code>PER = 14.07%</code></td></tr>
+          <tr><td><strong>v5 A1/A2</strong> · 100h 声学底座</td><td><code>LibriTTS-R 100h</code> 160 说话人（<code>hidden=512</code>）48 句常长盲测</td><td><code>2-Step MeanFlow</code>：<code>Whisper 14.38%</code>（流式 <code>14.29%</code>）· <code>W2V 19.39%</code>（较 1-Step 降 9.89 pts）</td></tr>
+          <tr><td><strong>v5 Anchor I</strong> · <code>prospective_day195</code></td><td>严格 <code>&lt;= 2024.02.15</code>（27 B2T + 37 B2V，0% 句重叠，<code>ns=0.15</code>）</td><td><code>Raw PER = 9.82%</code> · <code>day195</code> 25 句 <code>8.51%</code> · <code>S2 Text 6.03%</code> · 女声 <strong>Whisper 9.98%</strong> · <code>S1 33.95 ms / 50.32%</code></td></tr>
+          <tr><td><strong>v5 Anchor II</strong> · <code>prospective_2025_drift</code></td><td>严格 <code>&lt;= 2025.01.10</code>（40 B2T + 37 B2V，0% 句重叠，<code>ns=0.15</code>）</td><td><code>Raw PER = 9.71%</code> · <code>S1 33.62 ms</code> / <strong>Whisper 40.68%</strong> · 2025 5-Sess 0-shot <code>54.57%</code> → 50 句 <strong>45.87%</strong></td></tr>
+          <tr><td><strong>v4 Stage 1–2</strong> · 10 ms 基线</td><td><em>Nature 2025</em> <code>T15 B2V25</code> 37 Session（仅单语料）</td><td><code>Raw PER = 14.27%</code> · <code>day195</code> 25 句 <code>14.07%</code> · <code>S2 Text 8.18%</code> · <code>S1 ONNX 32.17 ms</code></td></tr>
+          <tr><td><strong>v3 Route 1 + Phase 3</strong></td><td>45-Sess 纵向桥接 + 11 被试 3D <code>PerceiverCoordReadIn</code></td><td>728 句流式 <code>Text WER 24.09%</code> · 未见 <code>sub-03</code> 零样本 <code>VAD AUROC = 0.770</code>（节省 <code>186×</code> 参数）</td></tr>
         </tbody>
       </table>
+      <figure class="diagram-frame">
+        <img src="assets/neuroflow_training_pipeline.svg" alt="NeuroFlow-Voice Full-Stage Decoupled Training and Adaptation Pipeline" loading="lazy" />
+        <figcaption class="diagram-caption">图 2：从 Phase 1 声学先验、Phase 2 纵向 SSL、v3 跨脑迁移到 v4/v5 双语料协同与两阶段微调的全链路架构演进。</figcaption>
+      </figure>
     </section>
 
     <section>
-      <h2>本地 1 分钟零数据自检</h2>
+      <h2>一键拉取开源权重与 1 分钟零数据自检</h2>
       <pre>git clone https://github.com/INNVATION1/NeuroFlow-Voice.git
 cd NeuroFlow-Voice
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -e ".[dev]"
-.venv/bin/pytest -v tests</pre>
+
+# 1. 运行零数据因果与数值等价全套单测（25/25 通过，无需 GPU）
+.venv/bin/pytest -v tests/test_f9_v5_plan_a.py
+
+# 2. 从 Hugging Face Hub 一键拉取 v5 开源预训练权重（无需从头训练 100h 底座）
+.venv/bin/python scripts/download_v5_pretrained_weights.py --anchor prospective_day195</pre>
     </section>
 
     <footer>
-      <span>NeuroFlow-Voice · Part of <a href="https://github.com/INNVATION1/BCI-Research" target="_blank" rel="noopener">BCI-Research</a></span>
-      <span>Code: MIT License · Docs: CC BY-NC-SA 4.0</span>
+      <span>NeuroFlow-Voice · Part of <a href="https://github.com/INNVATION1/BCI-Research" target="_blank" rel="noopener">BCI-Research</a> · Weights: <a href="https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v5" target="_blank" rel="noopener">TYTYZhu/NeuroFlow-Voice-v5</a></span>
+      <span>Code: MIT License · Studio Prior: LibriTTS-R (CC BY 4.0) · Neural Bench: Dryad T15 (CC0 1.0)</span>
     </footer>
   </main>
   <script>

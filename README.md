@@ -1,17 +1,19 @@
 # NeuroFlow-Voice：多头因果神经编码 × 被试无关 `SAPPI` × 真人多说话人 `1-Step MeanFlow` 实时脑机语音合成系统
 
 ![Python 3.10+](https://img.shields.io/badge/Python-3.10%20--%203.12-3776AB?logo=python&logoColor=white)
-![Architecture: SAPPI + 1-Step MeanFlow](https://img.shields.io/badge/GenAI-1--Step%20MeanFlow%20(Vocos%20%2B%20Mimi)-8A2BE2)
-![Causality: 0.0ms Lookahead](https://img.shields.io/badge/Streaming-Zero%20Future%20Leakage%20(%3C39ms%20S1)-success)
+![Architecture: SAPPI + 2-Step MeanFlow](https://img.shields.io/badge/GenAI-1%2F2--Step%20MeanFlow%20(Vocos%20%2B%20Mimi)-8A2BE2)
+![Causality: 0.0ms Lookahead](https://img.shields.io/badge/Streaming-Zero%20Future%20Leakage%20(%3C34ms%20S1)-success)
+[![Hugging Face Models](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-TYTYZhu%2FNeuroFlow--Voice--v5-FFD21E)](https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v5)
 
-本项目是独立自完备的实时流式脑机语音合成基础架构工程，配套完整技术白皮书：
+本项目是独立自完备的实时流式脑机语音合成基础架构工程，配套完整技术白皮书与开源模型权重：
 * 📐 架构与数学设计说明书：[00_Architecture_Spec.md](./00_Architecture_Spec.md)
 * 📊 第一代（`v1 · F0–F3`）双套件基线与 35 WPM 物理边界白皮书：[01_NeuroFlow_Evaluation_Report.md](./01_NeuroFlow_Evaluation_Report.md)
 * 🚀 第二代（`v2 · Option A · F4–F6`）真人 40 说话人声学底座 × 45-Session 纵向预训练白皮书：[02_Longitudinal_And_AudioPrior_Report.md](./02_Longitudinal_And_AudioPrior_Report.md)
 * 🏆 第三代（`v3 · Route 1 + Phase 3`）高可懂度因果韵律-词束桥接 × 11 被试 3D 空间核跨脑基座白皮书：[03_CrossSubject_And_HighIntelligibility_Report.md](./03_CrossSubject_And_HighIntelligibility_Report.md)
 * ⚡ 第四代（`v4 · F8–F11`）*Nature 2025* `T15 Brain-to-Voice 2025`（`10 ms`）三模态编码 × 零步恒等密集 `1-Step MeanFlow` 白皮书：[04_V4_BrainToVoice25_Evaluation_Report.md](./04_V4_BrainToVoice25_Evaluation_Report.md)
 * 🌟 第五代（`v5 · Plan A · A1–A5`）`LibriTTS-R 100h` `2-Step MeanFlow` × 双语料严格前瞻协同 × `33.6 ms` 构音障碍帧同步白皮书：[05_V5_PlanA_DualCorpus_2StepMeanFlow_Report.md](./05_V5_PlanA_DualCorpus_2StepMeanFlow_Report.md)
-* 🔊 **在线试听 v4 实测脑电合成语音（原文对照 × 男女声热切换 × 32.17 ms 帧同步）**：[NeuroFlow-Voice Live Demo Pages](https://innvation1.github.io/NeuroFlow-Voice/#v4-audio-demo)
+* 🤗 **Hugging Face 开源预训练权重（`100h` 160 说话人声学底座 + 双锚点神经网络检查点）**：[TYTYZhu/NeuroFlow-Voice-v5](https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v5)
+* 🔊 **在线试听 v5 实测脑电合成语音（自然听感 `noise=0.15` × 原文对照 × 33.9 ms 零 LM 帧同步）**：[NeuroFlow-Voice Live Demo Pages](https://innvation1.github.io/NeuroFlow-Voice/#v5-audio-demo)
 
 > 🔗 **系列开源仓库矩阵导航（Ecosystem Cross-Links）**：
 > * 📚 **全栈理论与实验母仓**：[BCI-Research（面向 EE + SWE 的 12 周脑机接口从零入门课程库）](https://github.com/INNVATION1/BCI-Research)（本项目亦以 `git subtree` 方式同步维护于母仓 `Project_NeuroFlow_Voice/` 子目录）
@@ -136,8 +138,11 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 # (需提前解压 Dryad 公开数据集 t15_brain_to_voice_2025 并通过 --b2v25-root 或 B2V25_DATA_ROOT 指定)
 .venv/bin/python scripts/run_v4_b2voice25_meanflow.py --b2v25-root /path/to/t15_brain_to_voice_2025
 
-# [v5 · Plan A · A1–A5] LibriTTS-R 100h 2-Step MeanFlow + 双语料零泄露协同训练 + 双时间锚点全量评测
-# (默认 Anchor I: prospective_day195；补充实验 Anchor II: --anchor prospective_2025_drift)
+# [v5 · Plan A · A1–A5] 方式 1：直接从 Hugging Face Hub 拉取开源预训练权重跳过从头训练（推荐）
+# (可选 --anchor prior_only 仅拉取 485 MB 被试无关 100h 声学底座，或 prospective_day195 / both)
+.venv/bin/python scripts/download_v5_pretrained_weights.py --anchor prospective_day195
+
+# [v5 · Plan A · A1–A5] 方式 2：端到端训练 / 复用已下载权重直接跑双时间锚点全量评测
 .venv/bin/python scripts/run_v5_plan_a.py --anchor prospective_day195
 .venv/bin/python scripts/run_v5_plan_a.py --anchor prospective_2025_drift --stage neural_and_eval
 ```
