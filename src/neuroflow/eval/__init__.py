@@ -1,7 +1,9 @@
-"""Speech intelligibility (Wav2Vec2 ASR), spectral fidelity (MCD, HF flux), & prosody metrics."""
+"""Speech intelligibility (Whisper & Wav2Vec2 ASR), spectral fidelity (MCD, HF flux), & prosody."""
 
 from neuroflow.eval.metrics import (
+    DualASREvaluator,
     Wav2Vec2ASREvaluator,
+    WhisperASREvaluator,
     extract_f0_and_energy_50hz,
     high_frequency_flux_sharpness,
     mel_cepstral_distortion_db,
@@ -11,7 +13,9 @@ from neuroflow.eval.metrics import (
 )
 
 __all__ = [
+    "DualASREvaluator",
     "Wav2Vec2ASREvaluator",
+    "WhisperASREvaluator",
     "extract_f0_and_energy_50hz",
     "high_frequency_flux_sharpness",
     "mel_cepstral_distortion_db",

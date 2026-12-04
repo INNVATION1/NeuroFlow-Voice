@@ -220,8 +220,33 @@ def extract_f0_and_energy_50hz(
     return log_f0, log_energy, vad
 
 
+def _compact_dysarthric_pauses_24k(wav_24k: Float32Array) -> Float32Array:
+    """Compact pauses > 120 ms (`6 * 20 ms`) while preserving 100% of active speech frames."""
+    arr_1d = np.asarray(wav_24k, dtype=np.float32).reshape(-1)
+    hop = 480
+    n_f = arr_1d.size // hop
+    if n_f <= 8:
+        return arr_1d
+    frames = arr_1d[: n_f * hop].reshape(n_f, hop)
+    rms = np.sqrt(np.mean(frames * frames, axis=1))
+    act = rms >= max(float(np.max(rms)), 1e-6) * 0.04
+    kept: list[Float32Array] = []
+    sil_run = 0
+    for idx_f in range(n_f):
+        if bool(act[idx_f]):
+            sil_run = 0
+            kept.append(frames[idx_f])
+        else:
+            sil_run += 1
+            if sil_run <= 6:
+                kept.append(frames[idx_f])
+    if len(kept) >= 4:
+        return np.concatenate(kept, axis=0).astype(np.float32, copy=False)
+    return arr_1d
+
+
 class Wav2Vec2ASREvaluator:
-    """Third-party acoustic speech intelligibility evaluator (`WAV2VEC2_ASR_BASE_960H`)."""
+    """Zero-LM acoustic microscope ASR evaluator (`WAV2VEC2_ASR_BASE_960H`)."""
 
     def __init__(
         self,
@@ -246,25 +271,7 @@ class Wav2Vec2ASREvaluator:
         peak = float(np.max(np.abs(arr_1d)))
         if peak < 1e-4:
             return ""
-        # Compact dysarthric pauses > 120 ms (6 * 20 ms) while preserving 100% of spoken frames
-        hop = 480
-        n_f = arr_1d.size // hop
-        if n_f > 8:
-            frames = arr_1d[: n_f * hop].reshape(n_f, hop)
-            rms = np.sqrt(np.mean(frames * frames, axis=1))
-            act = rms >= max(float(np.max(rms)), 1e-6) * 0.04
-            kept: list[Float32Array] = []
-            sil_run = 0
-            for idx_f in range(n_f):
-                if bool(act[idx_f]):
-                    sil_run = 0
-                    kept.append(frames[idx_f])
-                else:
-                    sil_run += 1
-                    if sil_run <= 6:
-                        kept.append(frames[idx_f])
-            if len(kept) >= 4:
-                arr_1d = np.concatenate(kept, axis=0)
+        arr_1d = _compact_dysarthric_pauses_24k(arr_1d)
         arr = ((arr_1d / float(np.max(np.abs(arr_1d)))) * 0.85).reshape(1, -1)
         w_t = torch.as_tensor(arr, dtype=torch.float32, device=self.device)
         w_16k = torchaudio.functional.resample(w_t, orig_freq=24000, new_freq=self._sr)
@@ -278,6 +285,100 @@ class Wav2Vec2ASREvaluator:
                 chars.append(" " if tok == "|" else tok)
             prev = idx
         return "".join(chars).strip()
+
+
+class WhisperASREvaluator:
+    """Modern blind conversational ASR judge (`openai/whisper-small.en` via `transformers`).
+
+    Strictly excluded from all acoustic training gradients so `Whisper WER` serves as a clean,
+    modern, anti-metric-gaming intelligibility benchmark alongside zero-LM `Wav2Vec2-CTC`.
+    """
+
+    def __init__(
+        self,
+        paths: StoragePaths | None = None,
+        device: str | torch.device = "cpu",
+        model_id: str = "openai/whisper-small.en",
+        local_files_only: bool = False,
+    ) -> None:
+        from transformers import WhisperForConditionalGeneration, WhisperProcessor
+
+        resolved = (paths or StoragePaths.resolve()).ensure_dirs()
+        self.device = torch.device(device)
+        self.model_id = model_id
+        self._sr = 16000
+
+        local_dir = resolved.models_dir / model_id.replace("/", "__")
+        src = str(local_dir) if (local_dir / "config.json").exists() else model_id
+        cache_dir = str(resolved.models_dir / "hf_cache")
+        self._processor: Any = WhisperProcessor.from_pretrained(
+            src, cache_dir=cache_dir, local_files_only=local_files_only
+        )
+        self._model: Any = (
+            WhisperForConditionalGeneration.from_pretrained(
+                src, cache_dir=cache_dir, local_files_only=local_files_only
+            )
+            .eval()
+            .to(self.device)
+        )
+        for p in self._model.parameters():
+            p.requires_grad_(False)
+
+    @torch.inference_mode()
+    def transcribe_24k(self, wav_24k: Float32Array) -> str:
+        arr_1d = np.asarray(wav_24k, dtype=np.float32).reshape(-1)
+        if arr_1d.size < 800:
+            return ""
+        peak = float(np.max(np.abs(arr_1d)))
+        if peak < 1e-4:
+            return ""
+        arr_1d = _compact_dysarthric_pauses_24k(arr_1d)
+        arr = ((arr_1d / float(np.max(np.abs(arr_1d)))) * 0.85).reshape(1, -1)
+        w_t = torch.as_tensor(arr, dtype=torch.float32, device="cpu")
+        w_16k = torchaudio.functional.resample(w_t, orig_freq=24000, new_freq=self._sr)[0].numpy()
+        inputs = self._processor(w_16k, sampling_rate=self._sr, return_tensors="pt")
+        feats = inputs.input_features.to(self.device)
+        gen_ids = self._model.generate(
+            feats,
+            do_sample=False,
+            num_beams=1,
+            max_new_tokens=96,
+        )
+        decoded: list[str] = self._processor.batch_decode(gen_ids, skip_special_tokens=True)
+        return decoded[0].strip() if decoded else ""
+
+
+class DualASREvaluator:
+    """Paired blind ASR judge: modern `Whisper` + zero-LM `Wav2Vec2-CTC` acoustic microscope."""
+
+    def __init__(
+        self,
+        paths: StoragePaths | None = None,
+        device: str | torch.device = "cpu",
+        whisper_model_id: str = "openai/whisper-small.en",
+        enable_whisper: bool = True,
+    ) -> None:
+        self.wav2vec2 = Wav2Vec2ASREvaluator(paths=paths, device=device)
+        self.whisper: WhisperASREvaluator | None = None
+        self.whisper_error: str | None = None
+        if enable_whisper:
+            try:
+                self.whisper = WhisperASREvaluator(
+                    paths=paths, device=device, model_id=whisper_model_id
+                )
+            except Exception as exc:  # noqa: BLE001
+                self.whisper = None
+                self.whisper_error = str(exc)
+
+    @property
+    def has_whisper(self) -> bool:
+        return self.whisper is not None
+
+    def transcribe_both_24k(self, wav_24k: Float32Array) -> tuple[str, str | None]:
+        """Return `(wav2vec2_transcript, whisper_transcript_or_none)`."""
+        w2v_txt = self.wav2vec2.transcribe_24k(wav_24k)
+        wh_txt = self.whisper.transcribe_24k(wav_24k) if self.whisper is not None else None
+        return w2v_txt, wh_txt
 
 
 def save_wav_24k(path: Path, wav_24k: Float32Array, sample_rate: int = 24000) -> None:

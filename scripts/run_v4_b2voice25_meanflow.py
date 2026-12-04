@@ -157,8 +157,9 @@ def main() -> None:
     )
 
     pros_pred: CausalSAPPIProsodyPredictor | None = None
-    pros_ckpt = paths.checkpoints_dir / "route1_prosody_predictor" / "prosody_predictor.pt"
-    if pros_ckpt.exists() or (paths.raw_dir / "libritts_r").exists():
+    pros_ckpt = paths.checkpoints_dir / "audio_prior_libritts" / "sappi_prosody_predictor.pt"
+    legacy_pros_ckpt = paths.checkpoints_dir / "route1_prosody_predictor" / "prosody_predictor.pt"
+    if pros_ckpt.exists() or legacy_pros_ckpt.exists() or (paths.raw_dir / "libritts_r").exists():
         try:
             lt_store = build_or_load_libritts_sappi_store(paths=paths)
             pros_pred = train_or_load_prosody_predictor(lt_store, paths=paths, device=dev)

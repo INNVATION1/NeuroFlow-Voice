@@ -321,6 +321,171 @@ def extract_libritts_r_subset(
     return summary
 
 
+def extract_libritts_r_from_local_archives(
+    archives_dir: Path,
+    out_dir: Path,
+    target_hours: float = 110.0,
+    max_speakers: int = 400,
+    max_hours_per_speaker: float = 2.0,
+) -> dict[str, Any]:
+    """Extract clean `24 kHz` LibriTTS-R directly from local `.tar.gz` archives (zero download).
+
+    Reads `dev_clean.tar.gz`, `test_clean.tar.gz`, and `train_clean_100.tar.gz` already staged
+    under `BCI_Research_Assets/raw_datasets/libritts_r/archives/` into an isolated directory
+    such as `data/raw/libritts_r_100h/`.
+    """
+    manifest_path = out_dir / "manifest.json"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    wav_dir = out_dir / "wavs"
+    wav_dir.mkdir(parents=True, exist_ok=True)
+
+    if manifest_path.exists():
+        meta: dict[str, Any] = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if float(meta.get("total_hours", 0.0)) >= min(target_hours * 0.30, 30.0):
+            print(
+                f"[SKIP] Local LibriTTS-R 100h manifest already present: "
+                f"{meta['num_utterances']} utts, {meta['num_speakers']} speakers, "
+                f"{meta['total_hours']:.2f} h.",
+                flush=True,
+            )
+            return meta
+
+    target_sec = target_hours * 3600.0
+    max_spk_sec = max_hours_per_speaker * 3600.0
+    speaker_sec: dict[str, float] = {}
+    seen_utts: set[str] = set()
+    pending_wavs: dict[str, bytes] = {}
+    pending_txts: dict[str, str] = {}
+    records: list[dict[str, Any]] = []
+    total_sec = 0.0
+
+    def _try_commit(utt_id: str) -> None:
+        nonlocal total_sec
+        if utt_id in seen_utts:
+            pending_wavs.pop(utt_id, None)
+            pending_txts.pop(utt_id, None)
+            return
+        if utt_id not in pending_wavs or utt_id not in pending_txts:
+            return
+        wav_bytes = pending_wavs.pop(utt_id)
+        txt = pending_txts.pop(utt_id).strip()
+        if len(txt) < 6 or len(txt) > 190:
+            return
+        if sentence_to_b2t_phoneme_ids(txt) is None:
+            return
+
+        spk_raw = utt_id.split("_")[0]
+        if spk_raw not in speaker_sec and len(speaker_sec) >= max_speakers:
+            return
+        if speaker_sec.get(spk_raw, 0.0) >= max_spk_sec:
+            return
+
+        dst_wav = wav_dir / f"{utt_id}.wav"
+        dst_wav.write_bytes(wav_bytes)
+        try:
+            with wave.open(str(dst_wav), "rb") as wf:
+                sr = wf.getframerate()
+                n_frames = wf.getnframes()
+                n_ch = wf.getnchannels()
+        except Exception:  # noqa: BLE001
+            dst_wav.unlink(missing_ok=True)
+            return
+
+        dur = float(n_frames) / float(max(1, sr))
+        if sr != 24000 or n_ch != 1 or dur < 1.2 or dur > 12.0:
+            dst_wav.unlink(missing_ok=True)
+            return
+
+        seen_utts.add(utt_id)
+        speaker_sec[spk_raw] = speaker_sec.get(spk_raw, 0.0) + dur
+        total_sec += dur
+        records.append(
+            {
+                "utt_id": utt_id,
+                "speaker_raw_id": spk_raw,
+                "wav_relpath": f"wavs/{utt_id}.wav",
+                "duration_sec": round(dur, 3),
+                "text": txt,
+            }
+        )
+        if len(records) % 2000 == 0:
+            print(
+                f"  [LocalExtract] {len(records)} utts | {len(speaker_sec)} spks | "
+                f"{total_sec / 3600.0:.2f} h",
+                flush=True,
+            )
+
+    archive_names = ("dev_clean.tar.gz", "test_clean.tar.gz", "train_clean_100.tar.gz")
+    found_any = False
+    for arch_name in archive_names:
+        arch_path = archives_dir / arch_name
+        if not arch_path.exists():
+            continue
+        found_any = True
+        if total_sec >= target_sec:
+            break
+        print(f"[UNPACK] Streaming {arch_path.name} -> {out_dir} ...", flush=True)
+        with tarfile.open(arch_path, mode="r|gz") as tf:
+            for member in tf:
+                if total_sec >= target_sec:
+                    break
+                if not member.isfile():
+                    continue
+                name = Path(member.name).name
+                if name.endswith(".wav"):
+                    utt = name[:-4]
+                    spk = utt.split("_")[0]
+                    if spk not in speaker_sec and len(speaker_sec) >= max_speakers:
+                        continue
+                    if speaker_sec.get(spk, 0.0) >= max_spk_sec:
+                        continue
+                    f_obj = tf.extractfile(member)
+                    if f_obj is not None:
+                        pending_wavs[utt] = f_obj.read()
+                        _try_commit(utt)
+                elif name.endswith(".normalized.txt"):
+                    utt = name[: -len(".normalized.txt")]
+                    spk = utt.split("_")[0]
+                    if spk not in speaker_sec and len(speaker_sec) >= max_speakers:
+                        continue
+                    if speaker_sec.get(spk, 0.0) >= max_spk_sec:
+                        continue
+                    f_obj = tf.extractfile(member)
+                    if f_obj is not None:
+                        pending_txts[utt] = f_obj.read().decode("utf-8", errors="ignore")
+                        _try_commit(utt)
+                if len(pending_wavs) > 1200:
+                    pending_wavs.clear()
+                if len(pending_txts) > 4000:
+                    pending_txts.clear()
+        pending_wavs.clear()
+        pending_txts.clear()
+
+    if not found_any:
+        raise FileNotFoundError(f"No LibriTTS-R `.tar.gz` archives found under {archives_dir}.")
+
+    unique_spks = sorted(speaker_sec.keys())
+    spk_to_idx = {s: i for i, s in enumerate(unique_spks)}
+    for rec in records:
+        rec["speaker_idx"] = spk_to_idx[rec["speaker_raw_id"]]
+
+    summary: dict[str, Any] = {
+        "corpus": "LibriTTS-R_SLR141_24kHz_100h",
+        "num_utterances": len(records),
+        "num_speakers": len(unique_spks),
+        "total_hours": round(total_sec / 3600.0, 3),
+        "speaker_ids": unique_spks,
+        "utterances": records,
+    }
+    manifest_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    print(
+        f"[DONE] Local archive extract: {len(records)} utts ({total_sec / 3600.0:.2f} h, "
+        f"{len(unique_spks)} speakers) -> {manifest_path}",
+        flush=True,
+    )
+    return summary
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Extract LibriTTS-R 24kHz multi-speaker subset.")
     parser.add_argument("--hours", type=float, default=25.0)
@@ -332,10 +497,33 @@ def main() -> None:
         action="store_true",
         help="Download full train-clean-100 archive (~50+ clean hours after CMUdict filter).",
     )
+    parser.add_argument(
+        "--from-archives-dir",
+        type=Path,
+        default=None,
+        help="Extract directly from local Drive `.tar.gz` archives (zero external download).",
+    )
+    parser.add_argument(
+        "--out-dir",
+        type=Path,
+        default=None,
+        help="Optional custom output directory (e.g. `data/raw/libritts_r_100h`).",
+    )
     args = parser.parse_args()
 
     paths = StoragePaths.resolve().ensure_dirs()
-    out_dir = paths.raw_dir / "libritts_r"
+    if args.from_archives_dir is not None:
+        out_dir = args.out_dir if args.out_dir is not None else paths.raw_dir / "libritts_r_100h"
+        extract_libritts_r_from_local_archives(
+            archives_dir=args.from_archives_dir,
+            out_dir=out_dir,
+            target_hours=max(args.hours, 110.0) if args.full_100h else args.hours,
+            max_speakers=max(args.max_speakers, 400),
+            max_hours_per_speaker=max(args.max_hours_per_speaker, 2.0),
+        )
+        return
+
+    out_dir = args.out_dir if args.out_dir is not None else paths.raw_dir / "libritts_r"
     extract_libritts_r_subset(
         out_dir=out_dir,
         target_hours=args.hours,

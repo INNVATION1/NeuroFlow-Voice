@@ -250,6 +250,34 @@ def _word_spans_to_frame_phonemes_50hz(
     return frame_phn
 
 
+def _estimate_utt_median_f0_hz(wav_24k: Float32Array, sr: int = 24000) -> float:
+    hop = 480
+    win = 960
+    n_f = len(wav_24k) // hop
+    if n_f < 6:
+        return 165.0
+    needed = n_f * hop + win
+    arr = np.pad(wav_24k, (0, max(0, needed - len(wav_24k))))
+    starts = np.arange(n_f)[:, None] * hop + np.arange(win)[None, :]
+    frames = arr[starts]
+    rms = np.sqrt(np.mean(frames * frames, axis=1) + 1e-10)
+    thr = max(1e-3, 0.18 * float(np.percentile(rms, 90)))
+    min_lag = int(sr / 360.0)
+    max_lag = int(sr / 75.0)
+    centered = frames - np.mean(frames, axis=1, keepdims=True)
+    denom = np.sum(centered * centered, axis=1) + 1e-10
+    spec = np.fft.rfft(centered, n=2048, axis=1)
+    acorr = np.fft.irfft(spec * np.conj(spec), n=2048, axis=1)[:, :win]
+    sub = acorr[:, min_lag:max_lag]
+    best = np.argmax(sub, axis=1)
+    norm_r = sub[np.arange(n_f), best] / denom
+    voiced = (rms >= thr) & (norm_r > 0.32)
+    if int(np.sum(voiced)) < 3:
+        return 165.0
+    f0s = float(sr) / (min_lag + best[voiced]).astype(np.float64)
+    return float(np.median(f0s))
+
+
 def build_or_load_libritts_sappi_store(
     paths: StoragePaths | None = None,
     mimi_hours_cap: float = 5.0,
@@ -257,17 +285,17 @@ def build_or_load_libritts_sappi_store(
     mimi_num_quantizers: int = 16,
     align_device: str | torch.device = "cpu",
     force_rebuild: bool = False,
+    raw_subdir: str = "libritts_r",
+    cache_subdir: str | None = None,
+    skip_initial_w2v: bool = True,
 ) -> LibriTTSSAPPIStore:
     """Build or load cached `LibriTTS-R -> 45D SAPPI + Space A/B` pretraining dataset."""
     resolved = (paths or StoragePaths.resolve()).ensure_dirs()
-    raw_lt_dir = resolved.raw_dir / "libritts_r"
+    raw_lt_dir = resolved.raw_dir / raw_subdir
     manifest_path = raw_lt_dir / "manifest.json"
-    if not manifest_path.exists():
-        raise FileNotFoundError(
-            f"Missing {manifest_path}. Run `scripts/download_libritts_r_subset.py` first."
-        )
 
-    cache_dir = resolved.processed_dir / f"libritts_r_sappi_d{mimi_proj_dim}"
+    cache_name = cache_subdir if cache_subdir is not None else f"libritts_r_sappi_d{mimi_proj_dim}"
+    cache_dir = resolved.processed_dir / cache_name
     meta_npz = cache_dir / "scalers_and_meta.npz"
     index_json = cache_dir / "index.json"
 
@@ -324,6 +352,11 @@ def build_or_load_libritts_sappi_store(
         print(f"[Phase 1 Data] Memmap-loading SAPPI prior store -> {cache_dir}", flush=True)
         return _load_from_memmap_cache()
 
+    if not manifest_path.exists():
+        raise FileNotFoundError(
+            f"Missing {manifest_path}. Run `scripts/download_libritts_r_subset.py` first."
+        )
+
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     speaker_ids: list[str] = list(manifest["speaker_ids"])
     raw_records: list[dict[str, Any]] = list(manifest["utterances"])
@@ -334,6 +367,7 @@ def build_or_load_libritts_sappi_store(
         by_spk.setdefault(int(rec["speaker_idx"]), []).append(rec)
 
     split_records: dict[str, list[dict[str, Any]]] = {"train": [], "val": [], "test": []}
+    speaker_f0_hz: dict[str, float] = {}
     for spk_idx in sorted(by_spk.keys()):
         items = sorted(by_spk[spk_idx], key=lambda r: str(r["utt_id"]))
         n = len(items)
@@ -343,21 +377,34 @@ def build_or_load_libritts_sappi_store(
         split_records["train"].extend(items[:n_tr])
         split_records["val"].extend(items[n_tr : n_tr + n_va])
         split_records["test"].extend(items[n_tr + n_va :])
+        f0_vals: list[float] = []
+        for rec_s in items[: min(4, n_tr)]:
+            wp = raw_lt_dir / str(rec_s["wav_relpath"])
+            if wp.exists():
+                f0_vals.append(_estimate_utt_median_f0_hz(_read_wav_24k(wp)))
+        speaker_f0_hz[str(spk_idx)] = round(float(np.median(f0_vals)) if f0_vals else 165.0, 1)
 
-    ta_dir = resolved.models_dir / "torchaudio_hub"
-    if ta_dir.exists():
-        cast(Any, torch.hub).set_dir(str(ta_dir))
-    bundle = torchaudio.pipelines.WAV2VEC2_ASR_BASE_960H
-    labels = bundle.get_labels()
-    char_to_id = {lbl: idx for idx, lbl in enumerate(labels)}
     dev = torch.device(align_device)
     codec_dev = dev if dev.type == "cuda" else torch.device("cpu")
-    w2v = bundle.get_model().eval().to(dev)
-    resamp_16k = torchaudio.transforms.Resample(orig_freq=24000, new_freq=16000).to(codec_dev)
+    char_to_id: dict[str, int] = {}
+    w2v: nn.Module | None = None
+    resamp_16k: nn.Module | None = None
+    if not skip_initial_w2v:
+        ta_dir = resolved.models_dir / "torchaudio_hub"
+        if ta_dir.exists():
+            cast(Any, torch.hub).set_dir(str(ta_dir))
+        bundle = torchaudio.pipelines.WAV2VEC2_ASR_BASE_960H
+        labels = bundle.get_labels()
+        char_to_id = {lbl: idx for idx, lbl in enumerate(labels)}
+        w2v = bundle.get_model().eval().to(dev)
+        resamp_16k = torchaudio.transforms.Resample(orig_freq=24000, new_freq=16000).to(codec_dev)
 
     space_a = VocosMelSpace(paths=resolved, device=codec_dev)
-    space_b = MimiCodecLatentSpace(
-        paths=resolved, device=codec_dev, num_quantizers=mimi_num_quantizers
+    use_mimi = mimi_hours_cap > 0.0
+    space_b: MimiCodecLatentSpace | None = (
+        MimiCodecLatentSpace(paths=resolved, device=codec_dev, num_quantizers=mimi_num_quantizers)
+        if use_mimi
+        else None
     )
     sil_wav = np.zeros((2400,), dtype=np.float32)
     sil_mel_raw = space_a.encode_waveform_50hz(sil_wav, normalize=False)[0]
@@ -427,19 +474,21 @@ def build_or_load_libritts_sappi_store(
                 .astype(np.float32)
             )
 
-            # 2. Batched Wav2Vec2 50 Hz character forced alignment (fixed bucket on MPS/CUDA/CPU)
-            w16_t = resamp_16k(w24_codec_t)
-            # Pad w16_t to static bucket (80000, 128000, 192000) to avoid MPS dynamic recompiles!
-            s16 = w16_t.shape[1]
-            b16 = 80000 if s16 <= 80000 else (128000 if s16 <= 128000 else 192000)
-            w16_pad = F.pad(w16_t, (0, b16 - s16)) if s16 < b16 else w16_t[:, :b16]
-            emissions, _ = w2v(w16_pad.to(dev))
-            lp_char_all = F.log_softmax(emissions.float().cpu(), dim=-1).numpy()
+            # 2. Optional legacy Wav2Vec2 coarse alignment (skipped when CTC-MAP v5 overwrites it)
+            lp_char_all: Float32Array | None = None
+            if w2v is not None and resamp_16k is not None:
+                w16_t = resamp_16k(w24_codec_t)
+                # Pad w16_t to static bucket (80000, 128000, 192000) to avoid MPS dynamic recompiles
+                s16 = w16_t.shape[1]
+                b16 = 80000 if s16 <= 80000 else (128000 if s16 <= 128000 else 192000)
+                w16_pad = F.pad(w16_t, (0, b16 - s16)) if s16 < b16 else w16_t[:, :b16]
+                emissions, _ = w2v(w16_pad.to(dev))
+                lp_char_all = F.log_softmax(emissions.float().cpu(), dim=-1).numpy()
 
             # 3. Optional Space B Mimi encoding within mimi_budget_sec
-            need_mimi = mimi_used_sec < mimi_budget_sec
+            need_mimi = space_b is not None and mimi_used_sec < mimi_budget_sec
             zq_all: Float32Array | None = None
-            if need_mimi:
+            if need_mimi and space_b is not None:
                 enc_m = space_b.mimi.encode(
                     w24_codec_t.unsqueeze(1), num_quantizers=mimi_num_quantizers
                 )
@@ -452,16 +501,19 @@ def build_or_load_libritts_sappi_store(
             ):
                 t_50 = len(w24) // SAMPLES_PER_50HZ_FRAME
                 t_mimi = t_50 // MIMI_NEURAL_STRIDE
-                n_w2v = min(lp_char_all.shape[1], max(4, len(w24) // 480))
-                words_only = [we[0] for we in w_entries]
-                w_spans = _viterbi_char_word_spans_50hz(
-                    lp_char_all[i, :n_w2v], words_only, char_to_id, t_50
-                )
                 lf0, lenrg, vad = extract_f0_and_energy_50hz(w24, target_frames=t_50)
                 voiced = vad > 0.5
                 f0_mu = float(np.mean(lf0[voiced])) if np.any(voiced) else 0.0
                 delta_f0 = np.where(voiced, lf0 - f0_mu, 0.0).astype(np.float32)
-                frame_phn = _word_spans_to_frame_phonemes_50hz(w_entries, w_spans, vad, t_50)
+                if lp_char_all is not None:
+                    n_w2v = min(lp_char_all.shape[1], max(4, len(w24) // 480))
+                    words_only = [we[0] for we in w_entries]
+                    w_spans = _viterbi_char_word_spans_50hz(
+                        lp_char_all[i, :n_w2v], words_only, char_to_id, t_50
+                    )
+                    frame_phn = _word_spans_to_frame_phonemes_50hz(w_entries, w_spans, vad, t_50)
+                else:
+                    frame_phn = np.full((t_50,), B2T_SIL_ID, dtype=np.int64)
 
                 zq_i: Float32Array | None = None
                 if zq_all is not None:
@@ -532,9 +584,18 @@ def build_or_load_libritts_sappi_store(
             zf = d["zq_raw_12_5hz"].astype(np.float32)
             mimi_tr_mats.append(zf)
             mimi_f_acc += int(zf.shape[0])
-    mimi_proj = OrthogonalSubspaceCodecScaler.fit(
-        np.concatenate(mimi_tr_mats, axis=0), proj_dim=mimi_proj_dim
-    )
+    if mimi_tr_mats:
+        mimi_proj = OrthogonalSubspaceCodecScaler.fit(
+            np.concatenate(mimi_tr_mats, axis=0), proj_dim=mimi_proj_dim
+        )
+    else:
+        eye_b = np.eye(512, mimi_proj_dim, dtype=np.float32)
+        mimi_proj = OrthogonalSubspaceCodecScaler(
+            mean_512=np.zeros((512,), dtype=np.float32),
+            basis_dk=eye_b,
+            comp_std=np.ones((mimi_proj_dim,), dtype=np.float32),
+            explained_variance_ratio=0.0,
+        )
     del mimi_tr_mats
     gc.collect()
 
@@ -626,6 +687,9 @@ def build_or_load_libritts_sappi_store(
     tmp_idx = cache_dir / "index.json.part"
     tmp_idx.write_text(json.dumps(idx_payload), encoding="utf-8")
     tmp_idx.replace(index_json)
+    (cache_dir / "speaker_f0.json").write_text(
+        json.dumps(speaker_f0_hz, indent=2) + "\n", encoding="utf-8"
+    )
     _ensure_exact_ctc_phoneme_alignment(cache_dir=cache_dir, align_device=align_device)
     print(f"[Phase 1 Data] Saved zero-pickle memmap SAPPI store -> {cache_dir}", flush=True)
     return _load_from_memmap_cache()
@@ -827,10 +891,19 @@ def _ensure_exact_ctc_phoneme_alignment(
             in_lens.append(lu)
             y_seqs.append(no_sil)
 
-        lp_tbc = aligner(x_cpu.to(dev)).transpose(0, 1).cpu()
-        y_cat = torch.as_tensor(np.concatenate(y_seqs), dtype=torch.long)
-        y_lens = torch.tensor([len(s) for s in y_seqs], dtype=torch.long)
-        loss = ctc_fn(lp_tbc, y_cat, torch.tensor(in_lens, dtype=torch.long), y_lens).to(dev)
+        lp_dev = aligner(x_cpu.to(dev)).transpose(0, 1)
+        if dev.type == "cuda":
+            y_cat = torch.as_tensor(np.concatenate(y_seqs), dtype=torch.long, device=dev)
+            y_lens = torch.tensor([len(s) for s in y_seqs], dtype=torch.long, device=dev)
+            loss = ctc_fn(
+                lp_dev, y_cat, torch.tensor(in_lens, dtype=torch.long, device=dev), y_lens
+            )
+        else:
+            y_cat = torch.as_tensor(np.concatenate(y_seqs), dtype=torch.long)
+            y_lens = torch.tensor([len(s) for s in y_seqs], dtype=torch.long)
+            loss = ctc_fn(
+                lp_dev.cpu(), y_cat, torch.tensor(in_lens, dtype=torch.long), y_lens
+            ).to(dev)
         opt.zero_grad(set_to_none=True)
         torch.autograd.backward(loss)
         nn.utils.clip_grad_norm_(aligner.parameters(), 3.0)

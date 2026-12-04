@@ -506,12 +506,18 @@ class OneStepMeanFlowHead(nn.Module):
         self.net.load_state_dict(teacher.net.state_dict())
 
     def init_streaming_state(
-        self, batch_size: int = 1, device: torch.device | str = "cpu"
+        self,
+        batch_size: int = 1,
+        device: torch.device | str = "cpu",
+        n_steps: int = 1,
     ) -> CausalFlowStreamingState:
         dev = torch.device(device)
-        return CausalFlowStreamingState(eval_buffers=[self.net.make_eval_buffers(batch_size, dev)])
+        k_steps = max(1, int(n_steps))
+        return CausalFlowStreamingState(
+            eval_buffers=[self.net.make_eval_buffers(batch_size, dev) for _ in range(k_steps)]
+        )
 
-    def compute_meanflow_loss(
+    def compute_meanflow_loss_and_pred(
         self,
         target_btd: torch.Tensor,
         cond_btd: torch.Tensor,
@@ -519,8 +525,10 @@ class OneStepMeanFlowHead(nn.Module):
         teacher_cfg_scale: float = 1.0,
         mask_bt: torch.Tensor | None = None,
         speaker_id: torch.Tensor | None = None,
-    ) -> torch.Tensor:
-        """Bounded endpoint MeanFlow (`u = (x1_hat - z_r) / (1 - r)`, zero blowup!)."""
+        midpoint: float = 0.55,
+        two_step_anchor_weight: float = 0.0,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Bounded endpoint MeanFlow returning `(loss, differentiable_x1_hat)`."""
         bsz, seq_len, feat_dim = target_btd.shape
         dev = target_btd.device
         dtype = target_btd.dtype
@@ -576,22 +584,70 @@ class OneStepMeanFlowHead(nn.Module):
         loss_comp = ((x1_rt - x1_mt.detach()) ** 2).mean(dim=-1)
 
         total: torch.Tensor = loss_1step + 0.25 * loss_comp
+        pred_out = x1_hat
+
+        # 3. Optional explicit 2-step `(0 -> m -> 1)` consonant-refinement anchor
+        if two_step_anchor_weight > 0.0:
+            m_t = torch.full((bsz, 1), float(midpoint), dtype=dtype, device=dev)
+            x0_sc = 0.25 * x0
+            x1_s1 = self.net.forward_batch(x0_sc, r0, m_t, cond_btd, speaker_id=speaker_id)
+            z_mid = (1.0 - float(midpoint)) * x0_sc + float(midpoint) * x1_s1
+            x1_s2 = self.net.forward_batch(z_mid, m_t, t1, cond_btd, speaker_id=speaker_id)
+            l_2s = F.smooth_l1_loss(x1_s2, target_btd, reduction="none", beta=0.15).mean(dim=-1)
+            if feat_dim >= 2:
+                df_sp2 = x1_s2[..., 1:] - x1_s2[..., :-1]
+                df_st2 = target_btd[..., 1:] - target_btd[..., :-1]
+                l_2s = l_2s + 0.35 * F.l1_loss(df_sp2, df_st2, reduction="none").mean(dim=-1)
+            if seq_len >= 2:
+                df_p2 = x1_s2[:, 1:, :] - x1_s2[:, :-1, :]
+                df_t2 = target_btd[:, 1:, :] - target_btd[:, :-1, :]
+                l_2s[:, 1:] = l_2s[:, 1:] + 0.35 * F.l1_loss(df_p2, df_t2, reduction="none").mean(
+                    dim=-1
+                )
+            total = total + float(two_step_anchor_weight) * l_2s
+            pred_out = x1_s2
+
         if mask_bt is not None:
             denom = torch.clamp(mask_bt.float().sum(), min=1.0)
             masked_tot: torch.Tensor = (total * mask_bt.float()).sum() / denom
-            return masked_tot
+            return masked_tot, pred_out
         mean_tot: torch.Tensor = total.mean()
-        return mean_tot
+        return mean_tot, pred_out
 
-    @torch.no_grad()
-    def sample_batch(
+    def compute_meanflow_loss(
+        self,
+        target_btd: torch.Tensor,
+        cond_btd: torch.Tensor,
+        teacher: FrameCausalOTCFMHead | None = None,
+        teacher_cfg_scale: float = 1.0,
+        mask_bt: torch.Tensor | None = None,
+        speaker_id: torch.Tensor | None = None,
+        midpoint: float = 0.55,
+        two_step_anchor_weight: float = 0.0,
+    ) -> torch.Tensor:
+        """Bounded endpoint MeanFlow (`u = (x1_hat - z_r) / (1 - r)`, zero blowup!)."""
+        loss, _ = self.compute_meanflow_loss_and_pred(
+            target_btd=target_btd,
+            cond_btd=cond_btd,
+            teacher=teacher,
+            teacher_cfg_scale=teacher_cfg_scale,
+            mask_bt=mask_bt,
+            speaker_id=speaker_id,
+            midpoint=midpoint,
+            two_step_anchor_weight=two_step_anchor_weight,
+        )
+        return loss
+
+    def sample_batch_differentiable(
         self,
         cond_btd: torch.Tensor,
         x0_btd: torch.Tensor | None = None,
         noise_scale: float = 0.25,
         speaker_id: torch.Tensor | None = None,
+        n_steps: int = 1,
+        midpoint: float = 0.55,
     ) -> torch.Tensor:
-        """True `NFE = 1` single-step endpoint generation."""
+        """Differentiable `NFE = 1` or `NFE = 2` MeanFlow endpoint generation."""
         bsz, seq_len, _ = cond_btd.shape
         x0 = (
             x0_btd.clone()
@@ -603,7 +659,50 @@ class OneStepMeanFlowHead(nn.Module):
         )
         r0 = torch.zeros((bsz, 1), dtype=cond_btd.dtype, device=cond_btd.device)
         t1 = torch.ones((bsz, 1), dtype=cond_btd.dtype, device=cond_btd.device)
-        return self.net.forward_batch(x0, r0, t1, cond_btd, speaker_id=speaker_id)
+        if n_steps <= 1:
+            return self.net.forward_batch(x0, r0, t1, cond_btd, speaker_id=speaker_id)
+
+        if n_steps == 2:
+            m_val = float(midpoint)
+            m_t = torch.full((bsz, 1), m_val, dtype=cond_btd.dtype, device=cond_btd.device)
+            x1_step1 = self.net.forward_batch(x0, r0, m_t, cond_btd, speaker_id=speaker_id)
+            z_mid = (1.0 - m_val) * x0 + m_val * x1_step1
+            return self.net.forward_batch(z_mid, m_t, t1, cond_btd, speaker_id=speaker_id)
+
+        # General multi-step convex MeanFlow composition `[0, 1/K, ..., 1]`
+        z = x0
+        dt = 1.0 / float(n_steps)
+        x1_cur = x0
+        for k in range(n_steps):
+            r_val = k * dt
+            tau_val = min(1.0, (k + 1) * dt)
+            r_t = torch.full((bsz, 1), r_val, dtype=cond_btd.dtype, device=cond_btd.device)
+            tau_t = torch.full((bsz, 1), tau_val, dtype=cond_btd.dtype, device=cond_btd.device)
+            x1_cur = self.net.forward_batch(z, r_t, tau_t, cond_btd, speaker_id=speaker_id)
+            if k + 1 < n_steps:
+                alpha = (tau_val - r_val) / max(1.0 - r_val, 1e-4)
+                z = (1.0 - alpha) * z + alpha * x1_cur
+        return x1_cur
+
+    @torch.no_grad()
+    def sample_batch(
+        self,
+        cond_btd: torch.Tensor,
+        x0_btd: torch.Tensor | None = None,
+        noise_scale: float = 0.25,
+        speaker_id: torch.Tensor | None = None,
+        n_steps: int = 1,
+        midpoint: float = 0.55,
+    ) -> torch.Tensor:
+        """True `NFE = 1` or `NFE = 2` MeanFlow generation."""
+        return self.sample_batch_differentiable(
+            cond_btd,
+            x0_btd=x0_btd,
+            noise_scale=noise_scale,
+            speaker_id=speaker_id,
+            n_steps=n_steps,
+            midpoint=midpoint,
+        )
 
     @torch.inference_mode()
     def step_sample(
@@ -613,8 +712,10 @@ class OneStepMeanFlowHead(nn.Module):
         x0_bd: torch.Tensor | None = None,
         noise_scale: float = 0.25,
         speaker_id: torch.Tensor | None = None,
+        n_steps: int = 1,
+        midpoint: float = 0.55,
     ) -> torch.Tensor:
-        """True `NFE = 1` single-frame streaming generation (`< 1 ms` per step)."""
+        """True `NFE = 1` or `NFE = 2` single-frame streaming generation (`< 3.5 ms` CPU)."""
         bsz = cond_bd.shape[0]
         x0 = (
             x0_bd.unsqueeze(1).clone()
@@ -622,9 +723,45 @@ class OneStepMeanFlowHead(nn.Module):
             else noise_scale
             * torch.randn((bsz, 1, self.cfg.target_dim), dtype=cond_bd.dtype, device=cond_bd.device)
         )
+        c_b1d = cond_bd.unsqueeze(1)
         r0 = torch.zeros((bsz, 1), dtype=cond_bd.dtype, device=cond_bd.device)
         t1 = torch.ones((bsz, 1), dtype=cond_bd.dtype, device=cond_bd.device)
-        x1_1 = self.net.forward_step(
-            x0, r0, t1, cond_bd.unsqueeze(1), state.eval_buffers[0], speaker_id=speaker_id
-        )
-        return x1_1[:, 0, :]
+        if n_steps <= 1:
+            x1_1 = self.net.forward_step(
+                x0, r0, t1, c_b1d, state.eval_buffers[0], speaker_id=speaker_id
+            )
+            return x1_1[:, 0, :]
+
+        if len(state.eval_buffers) < n_steps:
+            raise ValueError(
+                f"Streaming state has {len(state.eval_buffers)} eval_buffers, "
+                f"need >= {n_steps}. Call `init_streaming_state(..., n_steps={n_steps})`."
+            )
+
+        if n_steps == 2:
+            m_val = float(midpoint)
+            m_t = torch.full((bsz, 1), m_val, dtype=cond_bd.dtype, device=cond_bd.device)
+            x1_s1 = self.net.forward_step(
+                x0, r0, m_t, c_b1d, state.eval_buffers[0], speaker_id=speaker_id
+            )
+            z_mid = (1.0 - m_val) * x0 + m_val * x1_s1
+            x1_s2 = self.net.forward_step(
+                z_mid, m_t, t1, c_b1d, state.eval_buffers[1], speaker_id=speaker_id
+            )
+            return x1_s2[:, 0, :]
+
+        z = x0
+        dt = 1.0 / float(n_steps)
+        x1_cur = x0
+        for k in range(n_steps):
+            r_val = k * dt
+            tau_val = min(1.0, (k + 1) * dt)
+            r_t = torch.full((bsz, 1), r_val, dtype=cond_bd.dtype, device=cond_bd.device)
+            tau_t = torch.full((bsz, 1), tau_val, dtype=cond_bd.dtype, device=cond_bd.device)
+            x1_cur = self.net.forward_step(
+                z, r_t, tau_t, c_b1d, state.eval_buffers[k], speaker_id=speaker_id
+            )
+            if k + 1 < n_steps:
+                alpha = (tau_val - r_val) / max(1.0 - r_val, 1e-4)
+                z = (1.0 - alpha) * z + alpha * x1_cur
+        return x1_cur[:, 0, :]

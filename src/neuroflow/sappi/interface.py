@@ -21,7 +21,10 @@ import torch.nn.functional as F
 
 if TYPE_CHECKING:
     from neuroflow.sappi.beam_lm_decoder import StreamingCTCPrefixBeamDecoder
-    from neuroflow.sappi.prosody_predictor import CausalSAPPIProsodyPredictor
+    from neuroflow.sappi.prosody_predictor import (
+        CausalSAPPIProsodyPredictor,
+        StatefulProsodyStreamingState,
+    )
 
 from neuroflow.sappi.lexicon_p2g import (
     B2T_BLANK_ID,
@@ -285,6 +288,187 @@ class FrameSyncSAPPIStream:
         state.frame_idx += 1
         return sappi_1, sappi_12_out
 
+    def forward_batch_50hz_refined(
+        self,
+        phn_logits_50hz: torch.Tensor,
+        prosody_raw_50hz: torch.Tensor,
+        differentiable_dwell: bool = False,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Strictly causal `50 Hz` (`20 ms`) refined SAPPI bridge consuming `phn_logits_50hz`.
+
+        Unlike legacy `forward_batch` (which updates only on `80 ms` patches), every `20 ms`
+        frame updates the sustained phoneme posterior and dwell timer directly from
+        `phn_logits_50hz`. When `differentiable_dwell=True`, uses a Straight-Through Estimator
+        (STE) soft-similarity dwell accumulator so Stage 3B backpropagates cleanly into the
+        frontend's `50 Hz` phoneme & prosody heads without future leakage.
+        """
+        bsz, t_50, _ = phn_logits_50hz.shape
+        dev = phn_logits_50hz.device
+        dtype = phn_logits_50hz.dtype
+        probs_50 = F.softmax(phn_logits_50hz, dim=-1)
+
+        s_cur = torch.zeros((bsz, B2T_NUM_PHONEMES), dtype=dtype, device=dev)
+        s_cur[:, B2T_BLANK_ID] = 1.0
+        s_frames: list[torch.Tensor] = []
+        dwell_frames: list[torch.Tensor] = []
+
+        cur_dw_hard = torch.zeros((bsz,), dtype=dtype, device=dev)
+        cur_dw_soft = torch.zeros((bsz,), dtype=dtype, device=dev)
+        prev_am = torch.full((bsz,), -1, dtype=torch.long, device=dev)
+
+        for t in range(t_50):
+            pt = probs_50[:, t, :]
+            p_blank = pt[:, 0:1]
+            s_prev = s_cur
+            s_cur = (1.0 - p_blank) * pt + p_blank * s_prev
+            s_frames.append(s_cur)
+
+            am = torch.argmax(s_cur, dim=-1)
+            is_speech = (am > 0) & (am < B2T_SIL_ID)
+            same = am == prev_am
+            cur_dw_hard = torch.where(
+                is_speech,
+                torch.where(same, cur_dw_hard + 1.0, torch.zeros_like(cur_dw_hard)),
+                torch.zeros_like(cur_dw_hard),
+            )
+            dw_hard_t = torch.tanh(cur_dw_hard / 8.0)
+
+            if differentiable_dwell:
+                speech_prob = s_cur[:, 1:B2T_SIL_ID].sum(dim=-1)
+                sim_same = (s_cur[:, 1:B2T_SIL_ID] * s_prev[:, 1:B2T_SIL_ID]).sum(dim=-1)
+                sim_same = torch.clamp(sim_same, 0.0, 1.0)
+                cur_dw_soft = speech_prob * sim_same * (cur_dw_soft + 1.0)
+                dw_soft_t = torch.tanh(cur_dw_soft / 8.0)
+                # STE: exact hard dwell value forward, smooth soft gradient backward
+                dw_out = dw_soft_t + (dw_hard_t - dw_soft_t).detach()
+            else:
+                dw_out = dw_hard_t
+            dwell_frames.append(dw_out)
+            prev_am = am
+
+        if s_frames:
+            s_50 = torch.stack(s_frames, dim=1)
+            dwell_bt = torch.stack(dwell_frames, dim=1)
+        else:
+            s_50 = torch.zeros((bsz, 0, B2T_NUM_PHONEMES), dtype=dtype, device=dev)
+            dwell_bt = torch.zeros((bsz, 0), dtype=dtype, device=dev)
+
+        f0_en = torch.clamp(prosody_raw_50hz[..., :2], -4.5, 4.5)
+        vad_p = torch.sigmoid(prosody_raw_50hz[..., 2:3])
+        sappi_50 = torch.cat([s_50, dwell_bt.unsqueeze(-1), f0_en, vad_p], dim=-1)
+        sappi_12 = pool_sappi_50hz_to_12_5hz_torch(sappi_50)
+        return sappi_50, sappi_12
+
+    @torch.inference_mode()
+    def step_50hz_refined(
+        self,
+        phn_logits_50hz_bd: torch.Tensor,
+        prosody_raw_b3: torch.Tensor,
+        state: FrameSyncSAPPIState,
+    ) -> tuple[torch.Tensor, torch.Tensor | None]:
+        """Single `20 ms` refined step matching `forward_batch_50hz_refined` to `< 1e-6`."""
+        pt = F.softmax(phn_logits_50hz_bd, dim=-1)
+        p_blank = pt[:, 0:1]
+        state.s_prev = (1.0 - p_blank) * pt + p_blank * state.s_prev
+        state.active_s_50 = state.s_prev
+
+        am = torch.argmax(state.active_s_50, dim=-1)
+        is_speech = (am > 0) & (am < B2T_SIL_ID)
+        same = am == state.prev_argmax
+        state.dwell_count = torch.where(
+            is_speech,
+            torch.where(same, state.dwell_count + 1.0, torch.zeros_like(state.dwell_count)),
+            torch.zeros_like(state.dwell_count),
+        )
+        state.prev_argmax = am
+        dwell_1 = torch.tanh(state.dwell_count / 8.0).unsqueeze(-1)
+        f0_en = torch.clamp(prosody_raw_b3[:, :2], -4.5, 4.5)
+        vad_p = torch.sigmoid(prosody_raw_b3[:, 2:3])
+        sappi_1 = torch.cat([state.active_s_50, dwell_1, f0_en, vad_p], dim=-1)
+
+        state.buf_4.append(sappi_1)
+        sappi_12_out: torch.Tensor | None = None
+        if (state.frame_idx + 1) % MIMI_NEURAL_STRIDE == 0:
+            sappi_12_out = torch.stack(state.buf_4, dim=1).mean(dim=1)
+            state.buf_4.clear()
+        state.frame_idx += 1
+        return sappi_1, sappi_12_out
+
+
+class DysarthricRefractoryPacer:
+    """Strictly causal `20 ms` (`0.0` lookahead) dysarthric phoneme-sustain refractory gate.
+
+    In severe ALS dysarthria (`~30 WPM`, e.g. `T15`), individual phonemes are stretched
+    `4x-6x` beyond fluent English physiological durations (`220-460 ms` per phoneme,
+    `1.0-1.5 s` pauses). Feeding those stuck frames 1:1 into a studio `MeanFlow` vocoder
+    causes repeated-syllable hallucination (`> 110%` Oracle WER). This stateful filter runs
+    strictly frame-by-frame at `50 Hz`: it emits active phoneme onsets and canonical sustain
+    frames immediately (`0.0 ms` added lookahead, zero word wait, zero LM) while gating
+    redundant stuck-hold frames once a stop, speech phoneme, or silence exceeds its
+    physiological cap, recomputing causal `dwell` over the emitted stream.
+    """
+
+    def __init__(
+        self,
+        max_stop_frames: int = 3,
+        max_speech_frames: int = 5,
+        max_sil_frames: int = 3,
+    ) -> None:
+        self.max_stop_frames = max(1, int(max_stop_frames))
+        self.max_speech_frames = max(1, int(max_speech_frames))
+        self.max_sil_frames = max(1, int(max_sil_frames))
+        self.reset()
+
+    def reset(self) -> None:
+        self._prev_in_phn = -1
+        self._in_run_len = 0
+        self._prev_out_phn = -1
+        self._out_dwell = 0
+
+    def _cap_for_phoneme(self, pid: int) -> int:
+        if pid in (B2T_BLANK_ID, B2T_SIL_ID):
+            return self.max_sil_frames
+        if pid in STOP_B2T_IDS:
+            return self.max_stop_frames
+        return self.max_speech_frames
+
+    def step(self, sappi_1d: Float32Array) -> tuple[bool, Float32Array]:
+        """Process one `20 ms` `SAPPI` frame; return `(should_emit, paced_sappi_1d)`."""
+        pid = int(np.argmax(sappi_1d[:SAPPI_PHONEME_DIM]))
+        if pid == self._prev_in_phn:
+            self._in_run_len += 1
+        else:
+            self._prev_in_phn = pid
+            self._in_run_len = 1
+
+        if self._in_run_len > self._cap_for_phoneme(pid):
+            return False, sappi_1d
+
+        out = np.array(sappi_1d, dtype=np.float32, copy=True)
+        if 0 < pid < B2T_SIL_ID:
+            self._out_dwell = self._out_dwell + 1 if pid == self._prev_out_phn else 0
+        else:
+            self._out_dwell = 0
+        self._prev_out_phn = pid
+        out[SAPPI_PHONEME_DIM] = float(np.tanh(float(self._out_dwell) / 8.0))
+        return True, out
+
+    def filter_indices_causal(self, phn_ids_1d: npt.NDArray[np.int64]) -> list[int]:
+        """Strictly causal batch index filter identical to calling `step` frame-by-frame."""
+        keep: list[int] = []
+        prev_p = -1
+        run_c = 0
+        for t in range(int(phn_ids_1d.shape[0])):
+            p = int(phn_ids_1d[t])
+            if p == prev_p:
+                run_c += 1
+            else:
+                prev_p = p
+                run_c = 1
+            if run_c <= self._cap_for_phoneme(p):
+                keep.append(t)
+        return keep
+
 
 @dataclass(frozen=True, slots=True)
 class WordCommitChunk:
@@ -312,12 +496,15 @@ class WordCommitSAPPIStream:
         prosody_predictor: CausalSAPPIProsodyPredictor | None = None,
         beam_decoder: StreamingCTCPrefixBeamDecoder | None = None,
         label_smoothing: float = 0.04,
+        use_stateful_prosody: bool = False,
     ) -> None:
         self.lexicon = lexicon
         self.use_lexicon = use_lexicon and (lexicon is not None)
         self.prosody_predictor = prosody_predictor
         self.beam_decoder = beam_decoder
         self.label_smoothing = label_smoothing
+        self.use_stateful_prosody = use_stateful_prosody
+        self._prosody_state: StatefulProsodyStreamingState | None = None
         self.reset()
 
     def reset(self) -> None:
@@ -332,6 +519,10 @@ class WordCommitSAPPIStream:
         self._quiet_patches = 0
         self._sil_patches = 0
         self._emitted_any = False
+        if self.prosody_predictor is not None and self.use_stateful_prosody:
+            self._prosody_state = self.prosody_predictor.init_streaming_state()
+        else:
+            self._prosody_state = None
         if self.beam_decoder is not None:
             self.beam_decoder.reset()
 
@@ -342,21 +533,34 @@ class WordCommitSAPPIStream:
         mean_f0: float,
         mean_en: float,
         is_final: bool = False,
+        f0_slope: float = 0.0,
     ) -> WordCommitChunk | None:
         clean_p = [int(p) for p in phn_ids if 0 < int(p) < B2T_SIL_ID]
         if not clean_p:
             return None
         if self.prosody_predictor is not None:
-            first_word = not self._emitted_any
-            self._emitted_any = True
-            sap_50_p, sap_12_p = self.prosody_predictor.synthesize_word_sappi(
-                clean_p,
-                mean_f0=mean_f0,
-                mean_en=mean_en,
-                prepend_lead_in=first_word,
-                is_final=is_final,
-                label_smoothing=min(self.label_smoothing, 0.02),
-            )
+            if self.use_stateful_prosody and self._prosody_state is not None:
+                self._emitted_any = True
+                sap_50_p, sap_12_p = self.prosody_predictor.synthesize_word_sappi_stateful(
+                    clean_p,
+                    state=self._prosody_state,
+                    mean_f0=mean_f0,
+                    mean_en=mean_en,
+                    f0_slope=f0_slope,
+                    is_final=is_final,
+                    label_smoothing=min(self.label_smoothing, 0.02),
+                )
+            else:
+                first_word = not self._emitted_any
+                self._emitted_any = True
+                sap_50_p, sap_12_p = self.prosody_predictor.synthesize_word_sappi(
+                    clean_p,
+                    mean_f0=mean_f0,
+                    mean_en=mean_en,
+                    prepend_lead_in=first_word,
+                    is_final=is_final,
+                    label_smoothing=min(self.label_smoothing, 0.02),
+                )
             return WordCommitChunk(
                 word_text=word_str,
                 phoneme_ids=tuple(clean_p),
@@ -467,9 +671,7 @@ class WordCommitSAPPIStream:
         self._en_vals.clear()
         self._quiet_patches = 0
         self._sil_patches = 0
-        return self._build_chunk_from_phonemes(
-            w_str, use_ids, mean_f0, mean_en, is_final=is_final
-        )
+        return self._build_chunk_from_phonemes(w_str, use_ids, mean_f0, mean_en, is_final=is_final)
 
     def _build_multi_word_chunk(
         self,
@@ -477,6 +679,7 @@ class WordCommitSAPPIStream:
         mean_f0: float,
         mean_en: float,
         is_final: bool = False,
+        f0_slope: float = 0.0,
     ) -> WordCommitChunk | None:
         sub_chunks: list[WordCommitChunk] = []
         for idx_w, (w_str, pron) in enumerate(committed):
@@ -486,6 +689,7 @@ class WordCommitSAPPIStream:
                 mean_f0,
                 mean_en,
                 is_final=(is_final and idx_w == len(committed) - 1),
+                f0_slope=f0_slope,
             )
             if ch is not None:
                 sub_chunks.append(ch)
@@ -510,6 +714,13 @@ class WordCommitSAPPIStream:
             sappi_12_5hz=sap_12.astype(np.float32),
         )
 
+    @staticmethod
+    def _estimate_f0_slope(f0_vals: Sequence[float]) -> float:
+        if len(f0_vals) < 4:
+            return 0.0
+        half = len(f0_vals) // 2
+        return float(np.mean(f0_vals[half:]) - np.mean(f0_vals[:half]))
+
     def step_50hz(
         self,
         phn_logits_1d: Float32Array,
@@ -526,12 +737,14 @@ class WordCommitSAPPIStream:
             if (self._frame_idx + 1) % MIMI_NEURAL_STRIDE == 0:
                 committed = self.beam_decoder.step_patch_12_5hz(phn_logits_1d)
                 if committed:
-                    mean_f0 = float(np.mean(self._f0_vals[-32:])) if self._f0_vals else 0.0
+                    tail_f0 = self._f0_vals[-32:]
+                    mean_f0 = float(np.mean(tail_f0)) if tail_f0 else 0.0
+                    f0_slope = self._estimate_f0_slope(tail_f0)
                     mean_en = float(np.mean(self._en_vals[-32:])) if self._en_vals else 0.65
                     self._f0_vals.clear()
                     self._en_vals.clear()
                     emitted = self._build_multi_word_chunk(
-                        committed, mean_f0, mean_en, is_final=False
+                        committed, mean_f0, mean_en, is_final=False, f0_slope=f0_slope
                     )
             self._frame_idx += 1
             return emitted
@@ -579,9 +792,13 @@ class WordCommitSAPPIStream:
                 self._f0_vals.clear()
                 self._en_vals.clear()
                 return None
-            mean_f0 = float(np.mean(self._f0_vals[-32:])) if self._f0_vals else 0.0
+            tail_f0 = self._f0_vals[-32:]
+            mean_f0 = float(np.mean(tail_f0)) if tail_f0 else 0.0
+            f0_slope = self._estimate_f0_slope(tail_f0)
             mean_en = float(np.mean(self._en_vals[-32:])) if self._en_vals else 0.65
             self._f0_vals.clear()
             self._en_vals.clear()
-            return self._build_multi_word_chunk(committed, mean_f0, mean_en, is_final=True)
+            return self._build_multi_word_chunk(
+                committed, mean_f0, mean_en, is_final=True, f0_slope=f0_slope
+            )
         return self._commit_active_buffer(is_final=True)

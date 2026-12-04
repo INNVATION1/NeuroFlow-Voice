@@ -8,6 +8,7 @@ from neuroflow.sappi.beam_lm_decoder import (
 from neuroflow.sappi.interface import (
     SAPPI_DIM,
     SAPPI_PHONEME_DIM,
+    DysarthricRefractoryPacer,
     FrameSyncSAPPIState,
     FrameSyncSAPPIStream,
     WordCommitChunk,
@@ -36,6 +37,7 @@ from neuroflow.sappi.lexicon_p2g import (
 from neuroflow.sappi.prosody_predictor import (
     CausalSAPPIProsodyPredictor,
     ProsodyPredictorConfig,
+    StatefulProsodyStreamingState,
     train_or_load_prosody_predictor,
 )
 
@@ -48,6 +50,7 @@ __all__ = [
     "CausalSAPPIProsodyPredictor",
     "CausalWordLM",
     "DIPHTHONG_B2T_IDS",
+    "DysarthricRefractoryPacer",
     "FrameSyncSAPPIState",
     "FrameSyncSAPPIStream",
     "PHONEME_STR_TO_B2T_ID",
@@ -55,6 +58,7 @@ __all__ = [
     "SAPPI_DIM",
     "SAPPI_PHONEME_DIM",
     "STOP_B2T_IDS",
+    "StatefulProsodyStreamingState",
     "StreamingCTCPrefixBeamDecoder",
     "StreamingLexiconSnapper",
     "VOWEL_B2T_IDS",

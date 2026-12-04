@@ -11,6 +11,7 @@ import math
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -70,6 +71,7 @@ class _CausalTapBlock(nn.Module):
 
     def __init__(self, hidden_dim: int, dilation: int) -> None:
         super().__init__()
+        self.hidden_dim = hidden_dim
         self.dilation = dilation
         self.norm = nn.LayerNorm(hidden_dim)
         self.tap0 = nn.Linear(hidden_dim, hidden_dim)
@@ -80,6 +82,41 @@ class _CausalTapBlock(nn.Module):
         h = F.gelu(self.norm(x_btd))
         c = _causal_linear_conv_btd(h, self.tap0, self.tap1, self.tap2, self.dilation)
         return x_btd + c
+
+    def forward_chunk_stateful(
+        self,
+        x_btd: torch.Tensor,
+        hist_bld: torch.Tensor,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Strictly causal stateful chunk forward matching full-sequence `forward` to `< 1e-6`.
+
+        `hist_bld` stores the previous `2 * dilation` post-activation (`GELU(LN(x))`) frames.
+        """
+        bsz, seq_len, dim = x_btd.shape
+        h_cur = F.gelu(self.norm(x_btd))
+        pad_len = 2 * self.dilation
+        h_cat = torch.cat([hist_bld, h_cur], dim=1)  # (B, 2*d + T, D)
+        # tap0 sees t, tap1 sees t - d, tap2 sees t - 2d
+        t0 = h_cat[:, pad_len : pad_len + seq_len, :]
+        t1 = h_cat[:, self.dilation : self.dilation + seq_len, :]
+        t2 = h_cat[:, :seq_len, :]
+        c = self.tap0(t0) + self.tap1(t1) + self.tap2(t2)
+        new_hist = (
+            h_cat[:, -pad_len:, :].contiguous() if pad_len > 0 else h_cur.new_zeros((bsz, 0, dim))
+        )
+        return x_btd + c, new_hist
+
+
+@dataclass
+class StatefulProsodyStreamingState:
+    """Carry-over causal delay lines across consecutive words inside an utterance."""
+
+    dur_hists: list[torch.Tensor]  # per `dur_blocks` layer: (1, 2*d, dur_hidden)
+    frm_hists: list[torch.Tensor]  # per `frm_blocks` layer: (1, 2*d, frame_hidden)
+    prev_word_last_phn: int
+    prev_word_f0: float
+    prev_word_en: float
+    emitted_any: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,6 +175,215 @@ class CausalSAPPIProsodyPredictor(nn.Module):
             h = blk(h)
         out: torch.Tensor = self.frm_head(h)
         return out
+
+    def init_streaming_state(
+        self,
+        device: torch.device | str | None = None,
+    ) -> StatefulProsodyStreamingState:
+        """Initialize carry-over causal delay lines for continuous cross-word synthesis."""
+        dev = torch.device(device) if device is not None else next(self.parameters()).device
+        return StatefulProsodyStreamingState(
+            dur_hists=[
+                torch.zeros((1, 2 * d, self.cfg.dur_hidden), dtype=torch.float32, device=dev)
+                for d in self.cfg.dur_dilations
+            ],
+            frm_hists=[
+                torch.zeros((1, 2 * d, self.cfg.frame_hidden), dtype=torch.float32, device=dev)
+                for d in self.cfg.frame_dilations
+            ],
+            prev_word_last_phn=B2T_BLANK_ID,
+            prev_word_f0=0.0,
+            prev_word_en=0.65,
+            emitted_any=False,
+        )
+
+    def predict_log_durations_stateful(
+        self,
+        phn_ids_bk: torch.Tensor,
+        pos_feats_bk3: torch.Tensor,
+        state: StatefulProsodyStreamingState,
+    ) -> torch.Tensor:
+        """Causal cross-word duration prediction updating `state.dur_hists` in-place."""
+        h = self.dur_phn_emb(phn_ids_bk) + self.dur_Pos_proj(pos_feats_bk3)
+        for idx, blk_mod in enumerate(self.dur_blocks):
+            blk = blk_mod  # _CausalTapBlock
+            assert isinstance(blk, _CausalTapBlock)
+            h, state.dur_hists[idx] = blk.forward_chunk_stateful(h, state.dur_hists[idx])
+        out: torch.Tensor = self.dur_head(h).squeeze(-1)
+        return out
+
+    def predict_frame_prosody_raw_stateful(
+        self,
+        frame_phn_bt: torch.Tensor,
+        aux_bt4: torch.Tensor,
+        state: StatefulProsodyStreamingState,
+    ) -> torch.Tensor:
+        """Causal cross-word `50 Hz` prosody prediction updating `state.frm_hists` in-place."""
+        h = self.frm_phn_emb(frame_phn_bt) + self.frm_aux_proj(aux_bt4)
+        for idx, blk_mod in enumerate(self.frm_blocks):
+            blk = blk_mod  # _CausalTapBlock
+            assert isinstance(blk, _CausalTapBlock)
+            h, state.frm_hists[idx] = blk.forward_chunk_stateful(h, state.frm_hists[idx])
+        out: torch.Tensor = self.frm_head(h)
+        return out
+
+    def build_differentiable_sappi_batch(
+        self,
+        frame_phn_bt: torch.Tensor,
+        aux_bt4: torch.Tensor,
+        label_smoothing: float = 0.02,
+    ) -> torch.Tensor:
+        """Differentiable `(B, T_50, 45)` `SAPPI` builder for Stage 3A end-to-end joint tuning.
+
+        Preserves exact phoneme one-hot/smoothed simplex `[0:41]` and dwell `[41]` while flowing
+        gradients from `MeanFlow -> Vocos -> IntelligibilityLoss` back through `frm_blocks` &
+        `frm_head` (`[42:45]`: `[delta_f0, norm_energy, vad_prob]`).
+        """
+        bsz, t_50 = frame_phn_bt.shape
+        raw_pro = self.predict_frame_prosody_raw(frame_phn_bt, aux_bt4)
+        f0_pred = torch.clamp(raw_pro[..., 0:1], -3.0, 3.0)
+        en_pred = torch.clamp(raw_pro[..., 1:2], -4.0, 3.5)
+        vad_pred = torch.sigmoid(torch.clamp(raw_pro[..., 2:3], -12.0, 12.0))
+
+        eps = min(max(label_smoothing, 0.0), 0.25)
+        off_val = eps / float(B2T_NUM_PHONEMES - 1)
+        on_val = 1.0 - eps
+        clamped = torch.clamp(frame_phn_bt.long(), 0, B2T_NUM_PHONEMES - 1)
+        phn_oh = F.one_hot(clamped, num_classes=B2T_NUM_PHONEMES).to(dtype=raw_pro.dtype)
+        phn_simp = phn_oh * (on_val - off_val) + off_val
+        dwell_bt1 = aux_bt4[..., 0:1].to(dtype=raw_pro.dtype)
+        sappi_btd = torch.cat([phn_simp, dwell_bt1, f0_pred, en_pred, vad_pred], dim=-1)
+        assert sappi_btd.shape == (bsz, t_50, SAPPI_DIM)
+        return sappi_btd
+
+    @torch.inference_mode()
+    def synthesize_word_sappi_stateful(
+        self,
+        pron_ids: Sequence[int],
+        state: StatefulProsodyStreamingState,
+        mean_f0: float = 0.0,
+        mean_en: float = 0.65,
+        f0_slope: float = 0.0,
+        is_final: bool = False,
+        pace_scale: float = 1.05,
+        label_smoothing: float = 0.02,
+    ) -> tuple[Float32Array, Float32Array]:
+        """Cross-word stateful `SAPPI` emitter eliminating inter-word reset & schwa artifacts.
+
+        Maintains causal `dur_blocks` and `frm_blocks` delay lines across consecutive words
+        strictly on speech frames (never bleeding inter-word `SIL` into `frm_hists`!), applies
+        smooth per-word brain-decoded `F0` / `energy` continuity matching training statistics,
+        and appends clean `1`-frame intra-clause (`5`-frame final) `SIL` separation afterwards.
+        """
+        from neuroflow.sappi.lexicon_p2g import STOP_B2T_IDS
+
+        clean_p = [int(p) for p in pron_ids if 0 < int(p) < B2T_SIL_ID]
+        if not clean_p:
+            empty50 = np.zeros((0, SAPPI_DIM), dtype=np.float32)
+            empty12 = np.zeros((0, SAPPI_DIM), dtype=np.float32)
+            return empty50, empty12
+
+        dev = next(self.parameters()).device
+        k_len = len(clean_p)
+        p_t = torch.tensor([clean_p], dtype=torch.long, device=dev)
+        pos_np = np.zeros((1, k_len, 3), dtype=np.float32)
+        pos_np[0, 0, 0] = 1.0
+        pos_np[0, -1, 1] = 1.0
+        pos_np[0, :, 2] = math.log(max(pace_scale, 0.5))
+        log_d = (
+            self.predict_log_durations_stateful(p_t, torch.from_numpy(pos_np).to(dev), state)[0]
+            .cpu()
+            .numpy()
+        )
+
+        frames_phn: list[int] = []
+        prog_list: list[float] = []
+        prepend_lead_in = not state.emitted_any
+
+        if prepend_lead_in:
+            frames_phn.extend([B2T_BLANK_ID] * MIMI_NEURAL_STRIDE)
+            prog_list.extend([0.0] * MIMI_NEURAL_STRIDE)
+
+        for idx_p, pid in enumerate(clean_p):
+            pred_f = float(np.exp(np.clip(log_d[idx_p], 0.5, 2.5)))
+            fallback_f = float(canonical_phoneme_frames_50hz(pid))
+            d_f = int(round(0.75 * pred_f + 0.25 * fallback_f))
+            # Protect word-initial stops from collapsing < 3 frames; no double pace slowdown
+            min_f = 3 if (idx_p == 0 and pid in STOP_B2T_IDS) else 2
+            dur = max(min_f, min(9, d_f))
+            if k_len == 1:
+                dur = min(dur, 5)
+            frames_phn.extend([pid] * dur)
+            for sub_i in range(dur):
+                prog_list.append(float(sub_i) / float(max(1, dur - 1)))
+
+        t_sp = len(frames_phn)
+        phn_sp = np.asarray(frames_phn, dtype=np.int64)
+        dwell_sp = np.zeros((t_sp,), dtype=np.float32)
+        cur_dw = 0
+        prev_id = -1
+        for t in range(t_sp):
+            pid_i = int(phn_sp[t])
+            cur_dw = (cur_dw + 1 if pid_i == prev_id else 0) if 0 < pid_i < B2T_SIL_ID else 0
+            dwell_sp[t] = float(np.tanh(float(cur_dw) / 8.0))
+            prev_id = pid_i
+
+        # Constant per-word `[f0_sh, en_sh]` matching `_extract_runs_and_frame_aux` training stats
+        raw_f0_sh = float(np.clip(mean_f0 * 0.25, -0.30, 0.30))
+        raw_en_sh = float(np.clip((mean_en - 0.80) * 0.20, -0.25, 0.25))
+        if state.emitted_any:
+            word_f0 = 0.55 * state.prev_word_f0 + 0.45 * raw_f0_sh
+            word_en = 0.55 * state.prev_word_en + 0.45 * raw_en_sh
+        else:
+            word_f0 = raw_f0_sh
+            word_en = raw_en_sh
+        f0_end = float(np.clip(word_f0 + float(np.clip(f0_slope * 0.15, -0.15, 0.15)), -0.35, 0.35))
+
+        aux_np = np.zeros((1, t_sp, 4), dtype=np.float32)
+        aux_np[0, :, 0] = dwell_sp
+        aux_np[0, :, 1] = np.asarray(prog_list, dtype=np.float32)
+        aux_np[0, :, 2] = word_f0
+        aux_np[0, :, 3] = word_en
+
+        # Advance `state.frm_hists` ONLY on speech frames (never bleed trailing `SIL` into next
+        # word's causal conv delay line!)
+        raw_pro = (
+            self.predict_frame_prosody_raw_stateful(
+                torch.from_numpy(phn_sp).unsqueeze(0).to(dev),
+                torch.from_numpy(aux_np).to(dev),
+                state,
+            )[0]
+            .cpu()
+            .numpy()
+        )
+        f0_sp = np.clip(raw_pro[:, 0], -3.0, 3.0).astype(np.float32)
+        en_sp = np.clip(raw_pro[:, 1], -4.0, 3.5).astype(np.float32)
+        vad_sp = (1.0 / (1.0 + np.exp(-np.clip(raw_pro[:, 2], -12.0, 12.0)))).astype(np.float32)
+
+        tail_sil = 5 if is_final else 1
+        phn_arr = np.concatenate([phn_sp, np.full((tail_sil,), B2T_SIL_ID, dtype=np.int64)])
+        f0_pred = np.concatenate([f0_sp, np.zeros((tail_sil,), dtype=np.float32)])
+        en_pred = np.concatenate([en_sp, np.full((tail_sil,), -1.45, dtype=np.float32)])
+        vad_pred = np.concatenate([vad_sp, np.full((tail_sil,), 0.05, dtype=np.float32)])
+
+        state.prev_word_last_phn = int(clean_p[-1])
+        state.prev_word_f0 = f0_end
+        state.prev_word_en = word_en
+        state.emitted_any = True
+
+        sap_50 = sappi_from_aligned_frame_phonemes(
+            phn_arr, f0_pred, en_pred, vad_pred, label_smoothing=label_smoothing
+        )
+        rem_12 = sap_50.shape[0] % MIMI_NEURAL_STRIDE
+        sap_pad = (
+            np.pad(sap_50, ((0, MIMI_NEURAL_STRIDE - rem_12), (0, 0)), mode="edge")
+            if rem_12 != 0
+            else sap_50
+        )
+        sap_12 = sap_pad.reshape(
+            sap_pad.shape[0] // MIMI_NEURAL_STRIDE, MIMI_NEURAL_STRIDE, SAPPI_DIM
+        ).mean(axis=1)
+        return sap_50, sap_12.astype(np.float32)
 
     @torch.inference_mode()
     def synthesize_word_sappi(
@@ -300,12 +546,16 @@ def train_or_load_prosody_predictor(
     device: str | torch.device = "mps",
     steps: int = 1600,
     force_retrain: bool = False,
+    ckpt_path: Path | None = None,
 ) -> CausalSAPPIProsodyPredictor:
     """Train or load cached `CausalSAPPIProsodyPredictor` strictly on `store.train_utts`."""
     resolved = (paths or StoragePaths.resolve()).ensure_dirs()
-    ckpt_dir = resolved.checkpoints_dir / "audio_prior_libritts"
-    ckpt_dir.mkdir(parents=True, exist_ok=True)
-    ckpt_path = ckpt_dir / "sappi_prosody_predictor.pt"
+    if ckpt_path is None:
+        ckpt_dir = resolved.checkpoints_dir / "audio_prior_libritts"
+        ckpt_dir.mkdir(parents=True, exist_ok=True)
+        ckpt_path = ckpt_dir / "sappi_prosody_predictor.pt"
+    else:
+        ckpt_path.parent.mkdir(parents=True, exist_ok=True)
 
     if ckpt_path.exists() and not force_retrain:
         blob = torch.load(ckpt_path, map_location="cpu", weights_only=False)
@@ -391,9 +641,7 @@ def train_or_load_prosody_predictor(
             * mt_dev
         ).sum() / denom_t
         l_vad = (
-            F.binary_cross_entropy_with_logits(
-                pred_pro[..., 2], tgt_dev[..., 2], reduction="none"
-            )
+            F.binary_cross_entropy_with_logits(pred_pro[..., 2], tgt_dev[..., 2], reduction="none")
             * mt_dev
         ).sum() / denom_t
 
