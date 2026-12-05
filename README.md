@@ -4,6 +4,7 @@
 ![Architecture: SAPPI + 2-Step MeanFlow](https://img.shields.io/badge/GenAI-1%2F2--Step%20MeanFlow%20(Vocos%20%2B%20Mimi)-8A2BE2)
 ![Causality: 0.0ms Lookahead](https://img.shields.io/badge/Streaming-Zero%20Future%20Leakage%20(%3C34ms%20S1)-success)
 [![Hugging Face Models](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-TYTYZhu%2FNeuroFlow--Voice--v5-FFD21E)](https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v5)
+[![Live HF Space](https://img.shields.io/badge/%F0%9F%A7%A0%20Live%20Inference-HF%20Space%20WASM%20Demo-10b981)](https://huggingface.co/spaces/TYTYZhu/NeuroFlow-Voice-v5-Demo)
 
 本项目是独立自完备的实时流式脑机语音合成基础架构工程，配套完整技术白皮书与开源模型权重：
 * 📐 架构与数学设计说明书：[00_Architecture_Spec.md](./00_Architecture_Spec.md)
@@ -12,7 +13,9 @@
 * 🏆 第三代（`v3 · Route 1 + Phase 3`）高可懂度因果韵律-词束桥接 × 11 被试 3D 空间核跨脑基座白皮书：[03_CrossSubject_And_HighIntelligibility_Report.md](./03_CrossSubject_And_HighIntelligibility_Report.md)
 * ⚡ 第四代（`v4 · F8–F11`）*Nature 2025* `T15 Brain-to-Voice 2025`（`10 ms`）三模态编码 × 零步恒等密集 `1-Step MeanFlow` 白皮书：[04_V4_BrainToVoice25_Evaluation_Report.md](./04_V4_BrainToVoice25_Evaluation_Report.md)
 * 🌟 第五代（`v5 · Plan A · A1–A5`）`LibriTTS-R 100h` `2-Step MeanFlow` × 双语料严格前瞻协同 × `33.6 ms` 构音障碍帧同步白皮书：[05_V5_PlanA_DualCorpus_2StepMeanFlow_Report.md](./05_V5_PlanA_DualCorpus_2StepMeanFlow_Report.md)
+* 🧭 **第六代立项与第七代前瞻架构规范（`v6` 副语言表现力 & 跨年免校准自愈 × `v7` 内部言语 & 精神密码隐私门锁）**：[06_V6_Charter_And_V7_Architecture_Spec.md](./06_V6_Charter_And_V7_Architecture_Spec.md)
 * 🤗 **Hugging Face 开源预训练权重（`100h` 160 说话人声学底座 + 双锚点神经网络检查点）**：[TYTYZhu/NeuroFlow-Voice-v5](https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v5)
+* 🧠 **Hugging Face 在线实时推理演示页（纯浏览器 ONNX Runtime Web WASM SIMD · `17.3 ms/帧` 1-Step / `48.0 ms` 端到端实测）**：[TYTYZhu/NeuroFlow-Voice-v5-Demo](https://huggingface.co/spaces/TYTYZhu/NeuroFlow-Voice-v5-Demo)
 * 🔊 **在线试听 v5 实测脑电合成语音（自然听感 `noise=0.15` × 原文对照 × 33.9 ms 零 LM 帧同步）**：[NeuroFlow-Voice Live Demo Pages](https://innvation1.github.io/NeuroFlow-Voice/#v5-audio-demo)
 
 > 🔗 **系列开源仓库矩阵导航（Ecosystem Cross-Links）**：
@@ -193,6 +196,7 @@ NeuroFlow-Voice/                             # (母仓内对应 Project_NeuroFlo
 ├── 03_CrossSubject_And_HighIntelligibility_Report.md # v3 高可懂度桥接 × 11 被试 3D Perceiver 跨脑基座白皮书
 ├── 04_V4_BrainToVoice25_Evaluation_Report.md         # v4 (F8–F11) T15 Brain-to-Voice 2025 三模态 × 密集流评估白皮书
 ├── 05_V5_PlanA_DualCorpus_2StepMeanFlow_Report.md    # v5 (Plan A · A1–A5) 100h 2-Step MeanFlow × 双语料前瞻评估白皮书
+├── 06_V6_Charter_And_V7_Architecture_Spec.md         # v6 正式立项（表现力+自愈）与 v7 前瞻设计（内部言语+精神密码锁）
 ├── pyproject.toml                           # 包依赖、ruff 与 mypy --strict 静态检查配置
 ├── src/neuroflow/                           # 核心 Python 包源码
 │   ├── dsp/                                 # 因果半高斯平滑、sEEG 多子带滤波与零泄露归一化
