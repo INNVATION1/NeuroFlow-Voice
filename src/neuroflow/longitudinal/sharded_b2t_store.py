@@ -379,6 +379,17 @@ def build_or_load_longitudinal_b2t_store(
 ) -> LongitudinalB2TStore:
     """Build or load the 45-session (`40 core + 5 unseen future drift`) `.npy` memmap cache."""
     resolved = (paths or StoragePaths.resolve()).ensure_dirs()
+    if not force_rebuild:
+        for cand_dir in sorted(
+            resolved.processed_dir.glob(f"b2t25_longitudinal_*plus{num_future_drift_sessions}")
+        ):
+            if (cand_dir / "meta.json").exists():
+                print(
+                    f"[Phase 2 Cache] Memmap-loading pre-built longitudinal store -> {cand_dir}",
+                    flush=True,
+                )
+                return _load_cached_longitudinal_store(cand_dir)
+
     b2t_dir = resolved.resolve_b2t25_raw_dir()
     all_dirs = sorted(p for p in b2t_dir.iterdir() if p.is_dir() and p.name.startswith("t15."))
     if len(all_dirs) <= num_future_drift_sessions:
