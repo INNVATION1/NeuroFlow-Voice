@@ -1,4 +1,4 @@
-# NeuroFlow-Voice 系统架构设计说明书（v1 → v4）
+# NeuroFlow-Voice 系统架构设计说明书（v1 → v7）
 ## —— 多头因果神经编码 × 45D SAPPI / 密集残差 × 1-Step MeanFlow（Vocos Mel & Kyutai Mimi 双空间）实时脑机语音合成系统
 
 > **项目定位**：面向 `< 50 ms` 延迟听觉反馈（DAF）红线的下一代端到端流式脑机语音假体独立工程  
@@ -94,7 +94,7 @@ flowchart LR
 
 ---
 
-## 四、整体解耦训练与校准流程（Phase 1 → Phase 2 → v3 Route 1 → Phase 3 → v4）
+## 四、整体解耦训练与校准流程（Phase 1 → Phase 2 → v3 → v4 → v5 → v6/v7）
 
 为了兼顾**真人多说话人声学保真度**、**跨月神经信号漂移鲁棒性**、**跨被试/跨模态零重训迁移能力**与 **`10 ms` 级高时空精度声学合成**，`NeuroFlow-Voice` 采用严格解耦的渐进式训练与冻结策略：
 
@@ -122,6 +122,14 @@ flowchart LR
 ### 4.5 v4 演进：`T15 Brain-to-Voice 2025`（`10 ms`）三模态编码 × 零步恒等密集流匹配（`F8–F11`）
 * **三时钟多任务前端**（[`trimodal_frontend.py`](./src/neuroflow/v4_b2v/trimodal_frontend.py) · [`rvq_tokenizer.py`](./src/neuroflow/v4_b2v/rvq_tokenizer.py)）：面向 *Nature 2025* `T15 Brain-to-Voice 2025` 全量 37 Session（`100 Hz / 10 ms`），以 8 层 `d_model=512` `TriModalB2VFrontend` 沿 `100 Hz -> 50 Hz -> 12.5 Hz` 联合监督 `20D` LPCNet 声学特征、`4 × 256` 离散残差量化（RVQ）码本、`12.5 Hz CTC + 50 Hz` 帧级音素与 `Masked Neural Span SSL`（未见测试集 `Raw PER 14.27%`、`pitch_r = 0.7156`、`voicing_r = 0.8117`）。
 * **零步位级恒等密集残差流匹配与全静态 ONNX 导出**（[`dense_prior_meanflow.py`](./src/neuroflow/v4_b2v/dense_prior_meanflow.py) · [`onnx_export.py`](./src/neuroflow/v4_b2v/onnx_export.py)）：将 Phase 1 40 说话人 `1-Step MeanFlow` 条件投影扩展至 `45D SAPPI + 128D` 零初始化密集因果残差，微调前严格保持 `< 1e-6` 位级恒等，导出全静态单步 `ONNX` 后 `Mode S1-Dense` 实现 **`32.17 ms`** 端到端闭环；`Mode S2-v4` 达成 **`8.18%` 流式文本 WER** 与 **`26.64%` 真人男声 / `35.71%` 女声 `Wav2Vec2 WER`**，未见留出日 `t15_day195`（`305` 试次）25 句（`13.69 s`）校准即降至 **`14.07% PER`**（完整评测见 [04_V4_BrainToVoice25_Evaluation_Report.md](./04_V4_BrainToVoice25_Evaluation_Report.md)）。
+
+### 4.6 v5 演进：`LibriTTS-R 100h` `2-Step MeanFlow` × 双语料严格前瞻协同 × `33.6 ms` 构音障碍帧同步（`Plan A · A1–A5`）
+* **160 说话人 `2-Step MeanFlow` 与可微可懂度精调**（[`prior_100h_trainer.py`](./src/neuroflow/v5_plan_a/prior_100h_trainer.py) · [`intelligibility_loss.py`](./src/neuroflow/v5_plan_a/intelligibility_loss.py)）：将声学先验扩容至 `LibriTTS-R 100h`（`80F + 80M`，`hidden=512`），支持凸中点 `0 -> 0.55 -> 1.0` 两步采样与掩码多分辨率 STFT / 音素可懂度联合精调。
+* **同脑双语料因果防泄露协同与构音障碍不应期门控**（[`joint_t15_corpus.py`](./src/neuroflow/v5_plan_a/joint_t15_corpus.py) · [`interface.py`](./src/neuroflow/sappi/interface.py)）：在双时间锚点严格零文本重叠下协同训练 `B2V25`（`100 Hz`）与 `B2T25`（`50 Hz`），将 `B2V25` 原始 `PER` 压至 **`9.71%`**（留出日 `t15_day195` 25 句达 **`8.51%`**），`Mode S2` 达成 **`6.03%` 文本 WER** 与 **`9.98%` 真人女声 `Whisper WER`**，零 LM `Mode S1-Dense` 经 `DysarthricRefractoryPacer` 达成 **`33.62 ms` / `40.68% Whisper WER`**（详见 [05_V5_PlanA_DualCorpus_2StepMeanFlow_Report.md](./05_V5_PlanA_DualCorpus_2StepMeanFlow_Report.md)）。
+
+### 4.7 v6 与 v7 实测演进：副语言表现力 × 免校准自愈 $\to$ 内部默想言语 × 精神密码隐私门锁 × 完全闭锁（`LIS`）标度律
+* **`v6`（`Expressive + Self-Healing + Always-On` · `V6-M1..M5` · 已完成 GCE L4 全量实测）**：在同台复现 *Nature 2025* 官方 `brain2voice_t15_day193.h5` 基线（`mean_20d_r = 0.5577`）之上，通过 `VolitionalProsodyResidualBridge`（[`volitional_prosody.py`](./src/neuroflow/v6_expressive_selfheal/volitional_prosody.py)）在相隔 9.5 个月的 `t15_day482` 控制集上实现 **`81.25%` 疑问/陈述主动语调准确率**；以零 LM `CausalRNNTBridge`（[`causal_rnnt_bridge.py`](./src/neuroflow/v6_expressive_selfheal/causal_rnnt_bridge.py) · `Mode S1.5`）在 **`41.43 ms`** 端到端延迟下将 `Whisper WER` 压至 **`46.54%`**（较 `v5 Mode S1` 直降 `18.63 pp`）；并以 `SinkhornLoRASessionReadIn`（[`sinkhorn_selfheal.py`](./src/neuroflow/v6_expressive_selfheal/sinkhorn_selfheal.py)）在 `0` 提示句无监督 `Test-Then-Adapt` 下将重度漂移日 `t15.2025.03.14` 收敛 `PER` 改善 **`-10.04 pp`**，配合 `Always-On` 隐式状态机（[`always_on_runtime.py`](./src/neuroflow/v6_expressive_selfheal/always_on_runtime.py)）达成 **`0.0 FWW/10m`** 与 `100%` 语音召回（详见 [07_V6_Expressive_And_SelfHeal_Report.md](./07_V6_Expressive_And_SelfHeal_Report.md)）。
+* **`v7`（`Inner Speech × Cognitive Privacy Firewall × 4-Patient LIS` · `V7-M1..M4` · 已完成 GCE L4 全量实测）**：通过同脑 `Overt -> Pure Inner` 子空间正交分解（[`subspace_disentangle.py`](./src/neuroflow/v7_inner_privacy/subspace_disentangle.py)）在 `T15` 开放大词表纯内部言语上实现 **`-10.24 pp PER`** 迁移增益；构建符合 `IEC 62304` 联锁范式的 `CausalMentalPasswordGate`（[`mental_password_gate.py`](./src/neuroflow/v7_inner_privacy/mental_password_gate.py)），在 `T12` 上达成 **`59.14%` 口令唤醒召回率、`6.49%` 自发默想误解锁率与 `LOCKED` 态严格 `0.0-bit` 下游泄露**（单步 `3.55 ms`）；并在 `T15/T16/T12` 与完全闭锁综合征（`Complete LIS`）受试者 `T17` 上完成四患者 `Attempted vs. Pure Inner` 临床标度律与 15 阵列 `HCP` 分区消融（[`paralysis_scaling_eval.py`](./src/neuroflow/v7_inner_privacy/paralysis_scaling_eval.py)），实证 **`i6v/55b` 保留纯内部言语而 `M1/s6v` 退回随机水平**的皮层功能分离（立项书见 [06_V6_Charter_And_V7_Architecture_Spec.md](./06_V6_Charter_And_V7_Architecture_Spec.md)，实测白皮书见 [08_V7_InnerSpeech_And_Privacy_Report.md](./08_V7_InnerSpeech_And_Privacy_Report.md)）。
 
 ---
 

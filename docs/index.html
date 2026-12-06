@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NeuroFlow-Voice | v5 100h 2-Step MeanFlow × 双语料前瞻实时脑机语音基座</title>
+  <title>NeuroFlow-Voice | v1–v7 实时脑机语音基座：160 人 2-Step MeanFlow × 副语言自愈 × 内部言语隐私防火墙</title>
   <style>
     :root {
       --bg: #0c0f1d;
@@ -256,6 +256,8 @@
     .track-box.male { border-top: 2px solid #38bdf8; }
     .track-box.female { border-top: 2px solid #f472b6; }
     .track-box.s1 { border-top: 2px solid #fbbf24; }
+    .track-box.v6 { border-top: 2px solid #a78bfa; }
+    .track-box.v7 { border-top: 2px solid #34d399; }
     .track-label {
       display: flex;
       justify-content: space-between;
@@ -350,27 +352,258 @@
   <main class="container">
     <header class="hero">
       <div class="badge-row">
-        <span class="badge">0.0 ms Future Leakage</span>
-        <span class="badge">v5 Mode S2 Female Whisper WER: 9.98%</span>
-        <span class="badge">v5 Mode S1-Dense: 33.6 ms · Zero-LM Whisper 40.68%</span>
-        <span class="badge">160-Speaker 2-Step MeanFlow (noise=0.15)</span>
-        <span class="badge hf">🤗 Open Weights on Hugging Face</span>
+        <span class="badge">0.0 ms Future Leakage (v1–v7)</span>
+        <span class="badge">v5 Mode S2 Female Whisper: 9.98%</span>
+        <span class="badge">v6 Question Intonation: 81.25% · Mode S1.5: 41.4 ms</span>
+        <span class="badge">v7 Mental Password: 0.0-bit Locked Leak · Complete LIS p=0.001</span>
+        <span class="badge hf">🤗 Open Weights: v5 + v6-v7 on Hugging Face</span>
       </div>
-      <h1>NeuroFlow-Voice</h1>
+      <h1>NeuroFlow-Voice（v1 → v7）</h1>
       <p class="subtitle">
-        多头因果神经编码（<code>v5</code> 双语料严格前瞻协同 8L <code>TriModalB2VFrontend</code> · <code>B2V25 + B2T25</code>）× 被试无关 <code>45D SAPPI</code> &amp; 零前瞻构音障碍不应期门控（<code>DysarthricRefractoryPacer</code>）× 真人 160 说话人 <code>LibriTTS-R 100h</code> <code>2-Step MeanFlow</code> 实时脑机语音基座。
+        严格零未来前瞻实时脑机语音合成全栈基座：融合 <code>v5</code> 160 说话人 <code>2-Step MeanFlow</code> 与双语料前瞻前端、<code>v6</code> 脑控主动语调桥接（<code>81.25%</code> 疑问/陈述）× 零 LM <code>Mode S1.5</code>（<code>41.4 ms</code>）× 2025 零提示句漂移自愈 × <code>Always-On</code>（<code>0.0 FWW/10m</code>），以及 <code>v7</code> 同脑内部默想言语正交解耦 × <code>IEC 62304</code> 精神密码隐私门锁 × 四患者完全闭锁（<code>Complete LIS</code>）标度律。
       </p>
       <div class="cta-row">
         <a class="btn live" href="https://huggingface.co/spaces/TYTYZhu/NeuroFlow-Voice-v5-Demo" target="_blank" rel="noopener">🧠 在线实时推理 Space (WASM 48ms)</a>
-        <a class="btn primary" href="#v5-audio-demo">🔊 试听 v5 脑电合成语音 (ns=0.15)</a>
-        <a class="btn hf" href="https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v5" target="_blank" rel="noopener">🤗 Hugging Face 开源权重</a>
+        <a class="btn primary" href="#v6-audio-demo">🎭 试听 v6 表现力 &amp; Mode S1.5</a>
+        <a class="btn primary" href="#v7-inner-privacy">🔐 v7 内部言语 &amp; 隐私门锁</a>
+        <a class="btn" href="#v5-audio-demo">🔊 试听 v5 脑电合成 (ns=0.15)</a>
+        <a class="btn hf" href="https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v6-v7" target="_blank" rel="noopener">🤗 HF v6-v7 权重</a>
+        <a class="btn hf" href="https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v5" target="_blank" rel="noopener">🤗 HF v5 权重</a>
         <a class="btn" href="https://github.com/INNVATION1/NeuroFlow-Voice" target="_blank" rel="noopener">GitHub 源码仓库</a>
-        <a class="btn" href="https://github.com/INNVATION1/NeuroFlow-Voice/blob/main/05_V5_PlanA_DualCorpus_2StepMeanFlow_Report.md" target="_blank" rel="noopener">v5 技术白皮书</a>
-        <a class="btn" href="https://github.com/INNVATION1/NeuroFlow-Voice/blob/main/04_V4_BrainToVoice25_Evaluation_Report.md" target="_blank" rel="noopener">v4 白皮书</a>
+        <a class="btn" href="https://github.com/INNVATION1/NeuroFlow-Voice/blob/main/07_V6_Expressive_And_SelfHeal_Report.md" target="_blank" rel="noopener">v6 白皮书</a>
+        <a class="btn" href="https://github.com/INNVATION1/NeuroFlow-Voice/blob/main/08_V7_InnerSpeech_And_Privacy_Report.md" target="_blank" rel="noopener">v7 白皮书</a>
+        <a class="btn" href="https://github.com/INNVATION1/NeuroFlow-Voice/blob/main/05_V5_PlanA_DualCorpus_2StepMeanFlow_Report.md" target="_blank" rel="noopener">v5 白皮书</a>
         <a class="btn" href="https://innvation1.github.io/NeuroChimera-Stream/" target="_blank" rel="noopener">姊妹站：NeuroChimera-Stream</a>
         <a class="btn" href="https://github.com/INNVATION1/BCI-Research" target="_blank" rel="noopener">母仓：BCI-Research</a>
       </div>
     </header>
+
+    <section id="v6-audio-demo">
+      <h2>v6 实测展示：脑控副语言语调 × <code>41.4 ms</code> 零 LM <code>Mode S1.5</code> × 零提示句自愈 × <code>Always-On</code></h2>
+      <div class="grid" style="margin-bottom: 1.15rem;">
+        <div class="card">
+          <div class="kpi">81.25%</div>
+          <p><strong><code>V6-M2</code> 疑问 vs. 陈述主动语调</strong>：相隔 9.5 个月的 <code>t15_day482</code> 控制评估集（48 句），经 <code>VolitionalProsodyResidualBridge</code> 合成波形末端基频判定</p>
+        </div>
+        <div class="card">
+          <div class="kpi">41.4 ms / 46.54%</div>
+          <p><strong><code>V6-M3</code> 零 LM <code>Mode S1.5</code></strong>：单核 CPU 步进 <code>1.43 ms</code>，较 <code>v5 Mode S1</code>（<code>65.17%</code>）无外部 LM 直降 <strong>-18.63 pp</strong> <code>Whisper WER</code></p>
+        </div>
+        <div class="card">
+          <div class="kpi">66.69% → 56.65%</div>
+          <p><strong><code>V6-M4</code> 零提示句 2025 漂移自愈</strong>：严格 <code>Test-Then-Adapt</code>（<code>0</code> 监督标签）+ InfoMax 看门狗，重度漂移日 <code>2025.03.14</code> 无监督降 <strong>-10.04 pp PER</strong></p>
+        </div>
+        <div class="card">
+          <div class="kpi">0.0 FWW / 100%</div>
+          <p><strong><code>V6-M5</code> <code>Always-On</code> 连续流</strong>：<code>5.80 min</code> 未切分静息+言语流实现 <strong>0.0 误唤醒/10m</strong>、<strong>0.0 误播词/10m</strong> 与 <strong>100% 真实言语召回</strong></p>
+        </div>
+      </div>
+
+      <div class="demo-banner">
+        <strong>同试次 AB 听感对照（<code>utt00</code>–<code>utt04</code> · 与下方 v5/v4 完全相同的 5 条未见 <code>T15</code> 测试句 + <code>day482</code> 副语言语调控制样本）：</strong>
+        直接对比 <code>Mode S2-v6</code>（叠加零初始化神经主动韵律残差，全集 <strong>Text WER 6.03% / Whisper 17.04% / HF Flux 0.8389</strong>）与零外部 LM 的 <code>Mode S1.5</code>（<code>CausalRNNTBridge</code> + <code>DysarthricRefractoryPacer</code>，<code>41.43 ms</code> E2E）。所有样本均统一 <code>-18 dBFS</code> 标量响度对齐，完整 <code>.wav</code> 与 <code>.pt</code> 权重托管于 <a href="https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v6-v7" target="_blank" rel="noopener"><code>TYTYZhu/NeuroFlow-Voice-v6-v7</code></a>。
+      </div>
+
+      <div class="demo-list">
+        <article class="utt-card">
+          <div class="utt-header">
+            <h3 class="utt-gt"><span class="utt-id">v6 · utt00</span>“My nurse is not good.”</h3>
+            <span class="utt-pill">Mode S2-v6 表现力残差 vs. Mode S1.5 零 LM RNN-T (41.4 ms)</span>
+          </div>
+          <div class="track-grid">
+            <div class="track-box v6">
+              <div class="track-label"><span>Mode S2-v6 · 表现力女声 #7059</span><span class="track-dur">1.30 s · 2-Step</span></div>
+              <audio controls preload="metadata" src="assets/audio/v6/utt00_mode_s2_v6_exp_F.m4a"></audio>
+              <p class="track-note">叠加 VolitionalProsodyResidualBridge 脑控语调残差</p>
+            </div>
+            <div class="track-box s1">
+              <div class="track-label"><span>Mode S1.5 · 零 LM 流式 RNN-T</span><span class="track-dur">1.57 s · 41.4 ms</span></div>
+              <audio controls preload="metadata" src="assets/audio/v6/utt00_mode_s15_rnnt_F.m4a"></audio>
+              <p class="track-note">无词表/无外部 LM · 80 ms 帧块持续流式出声</p>
+            </div>
+          </div>
+        </article>
+
+        <article class="utt-card">
+          <div class="utt-header">
+            <h3 class="utt-gt"><span class="utt-id">v6 · utt01</span>“Closer please.”</h3>
+            <span class="utt-pill">短指令极速响应</span>
+          </div>
+          <div class="track-grid">
+            <div class="track-box v6">
+              <div class="track-label"><span>Mode S2-v6 · 表现力女声 #7059</span><span class="track-dur">0.98 s · 2-Step</span></div>
+              <audio controls preload="metadata" src="assets/audio/v6/utt01_mode_s2_v6_exp_F.m4a"></audio>
+              <p class="track-note">自然礼貌重音与清晰爆破音 /kl/ /pl/</p>
+            </div>
+            <div class="track-box s1">
+              <div class="track-label"><span>Mode S1.5 · 零 LM 流式 RNN-T</span><span class="track-dur">0.98 s · 41.4 ms</span></div>
+              <audio controls preload="metadata" src="assets/audio/v6/utt01_mode_s15_rnnt_F.m4a"></audio>
+              <p class="track-note">与 S2 等长 0.98 s 零卡滞直出</p>
+            </div>
+          </div>
+        </article>
+
+        <article class="utt-card">
+          <div class="utt-header">
+            <h3 class="utt-gt"><span class="utt-id">v6 · utt02</span>“Tell my family I am not comfortable.”</h3>
+            <span class="utt-pill">7 词临床长句表现力 vs. 零 LM 连贯流</span>
+          </div>
+          <div class="track-grid">
+            <div class="track-box v6">
+              <div class="track-label"><span>Mode S2-v6 · 表现力女声 #7059</span><span class="track-dur">2.33 s · 2-Step</span></div>
+              <audio controls preload="metadata" src="assets/audio/v6/utt02_mode_s2_v6_exp_F.m4a"></audio>
+              <p class="track-note">神经连续能量/基频包络驱动长句重音起伏</p>
+            </div>
+            <div class="track-box s1">
+              <div class="track-label"><span>Mode S1.5 · 零 LM 流式 RNN-T</span><span class="track-dur">3.06 s · 41.4 ms</span></div>
+              <audio controls preload="metadata" src="assets/audio/v6/utt02_mode_s15_rnnt_F.m4a"></audio>
+              <p class="track-note">CausalRNNTBridge 预测网络抑制 ALS 构音重复</p>
+            </div>
+          </div>
+        </article>
+
+        <article class="utt-card">
+          <div class="utt-header">
+            <h3 class="utt-gt"><span class="utt-id">v6 · utt03 &amp; utt04</span>“You feel good.” / “What do you tell my nurse?”</h3>
+            <span class="utt-pill">疑问句与陈述句对照</span>
+          </div>
+          <div class="track-grid">
+            <div class="track-box v6">
+              <div class="track-label"><span>utt03 · Mode S2-v6 表现力</span><span class="track-dur">0.89 s</span></div>
+              <audio controls preload="metadata" src="assets/audio/v6/utt03_mode_s2_v6_exp_F.m4a"></audio>
+              <p class="track-note">“You feel good.” · 自然陈述降调</p>
+            </div>
+            <div class="track-box s1">
+              <div class="track-label"><span>utt03 · Mode S1.5 零 LM</span><span class="track-dur">1.00 s</span></div>
+              <audio controls preload="metadata" src="assets/audio/v6/utt03_mode_s15_rnnt_F.m4a"></audio>
+              <p class="track-note">41.4 ms 零 LM 流式直出</p>
+            </div>
+            <div class="track-box v6">
+              <div class="track-label"><span>utt04 · Mode S2-v6 表现力</span><span class="track-dur">1.48 s</span></div>
+              <audio controls preload="metadata" src="assets/audio/v6/utt04_mode_s2_v6_exp_F.m4a"></audio>
+              <p class="track-note">“What do you tell my nurse?” · 疑问语调</p>
+            </div>
+            <div class="track-box s1">
+              <div class="track-label"><span>utt04 · Mode S1.5 零 LM</span><span class="track-dur">1.89 s</span></div>
+              <audio controls preload="metadata" src="assets/audio/v6/utt04_mode_s15_rnnt_F.m4a"></audio>
+              <p class="track-note">无外部 LM 41.4 ms 流式直出</p>
+            </div>
+          </div>
+        </article>
+
+        <article class="utt-card">
+          <div class="utt-header">
+            <h3 class="utt-gt"><span class="utt-id">v6 · day482</span>跨 9.5 个月控制实验主动语调合成样本（<code>t15_control_experiment</code>）</h3>
+            <span class="utt-pill">48 句评估集波形疑问/陈述准确率：81.25%</span>
+          </div>
+          <div class="track-grid">
+            <div class="track-box v6">
+              <div class="track-label"><span>day482 · 语调控制试次 #00</span><span class="track-dur">10.87 s · 24 kHz</span></div>
+              <audio controls preload="metadata" src="assets/audio/v6/day482_paralinguistic_qvs_00.m4a"></audio>
+              <p class="track-note">由 T15 第 482 天皮层信号直接调制 2-Step MeanFlow 基频/能量残差</p>
+            </div>
+            <div class="track-box v6">
+              <div class="track-label"><span>day482 · 语调控制试次 #01</span><span class="track-dur">7.35 s · 24 kHz</span></div>
+              <audio controls preload="metadata" src="assets/audio/v6/day482_paralinguistic_qvs_01.m4a"></audio>
+              <p class="track-note">完整 4 段 day482 控制试次 WAV 见 Hugging Face 仓库</p>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section id="v7-inner-privacy">
+      <h2>v7 实测展示：内部默想言语解耦 × <code>IEC 62304</code> 精神密码门锁 × 四患者完全闭锁（<code>LIS</code>）标度律</h2>
+      <div class="grid" style="margin-bottom: 1.15rem;">
+        <div class="card">
+          <div class="kpi">-10.24 pp PER</div>
+          <p><strong><code>V7-M1</code> 同脑 <code>Overt → Inner</code> 正交迁移</strong>：<code>T15</code> 开放 <code>125k</code> 词表纯默想由 <code>96.10%</code>（0-shot）→ <code>88.17%</code>（从零）降至 <strong><code>77.93%</code></strong>（主角中位 <code>32.5°</code>）</p>
+        </div>
+        <div class="card">
+          <div class="kpi">59.14% / 6.49% / 0 bit</div>
+          <p><strong><code>V7-M2</code> 精神密码防火墙</strong>：<code>T12</code> 口令 <code>"chitty chitty bang bang"</code> 解锁 <code>TPR 59.14%</code>、自发默想误解锁 <code>6.49%</code>、<code>LOCKED</code> 态严格 <strong><code>0.0 bit</code> 泄露</strong>（CPU <code>3.55 ms</code>）</p>
+        </div>
+        <div class="card">
+          <div class="kpi">T17 LIS: 52.1% / 32.8%</div>
+          <p><strong><code>V7-M3</code> 完全闭锁临床实证</strong>：呼吸机依赖完全闭锁受试者 <code>T17</code> 尝试发声 <code>52.10%</code>（22 类）与纯内部言语 <code>32.77%</code>（15 类）均达 <strong><code>p = 0.001</code></strong></p>
+        </div>
+        <div class="card">
+          <div class="kpi">i6v / 55b vs. M1</div>
+          <p><strong><code>V7-M3</code> 15 阵列皮层分离</strong>：腹侧 <code>i6v</code> 与 <code>55b</code> 强保留纯默想（<code>T16 i6v 79.41%</code>），初级运动 <code>M1</code> 与 <code>s6v</code> 在纯默想时退回随机水平（<code>p &gt; 0.06</code> NS）</p>
+        </div>
+      </div>
+
+      <table style="margin-bottom: 1.15rem;">
+        <thead>
+          <tr>
+            <th>受试者与临床状态（<em>Cell</em> 2025）</th>
+            <th>尝试发声解码准确率（类别数）</th>
+            <th>纯内部默想解码准确率（类别数）</th>
+            <th>15 阵列 HCP 皮层分区关键发现</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong><code>T15</code></strong> · ALS 重度构音障碍</td>
+            <td><strong><code>89.77%</code></strong>（15 类 · <code>p=0.001</code>）</td>
+            <td><strong><code>33.55%</code></strong>（15 类 · 机遇 <code>9.87%</code> · <code>p=0.001</code>）</td>
+            <td><code>i6v</code> 保持 <code>34.21%</code>（<code>p=0.001</code>）；<code>M1</code> 从 <code>75.00%</code> 骤降至 <code>11.84%</code>，<code>s6v</code> 归零（<code>p=0.084</code> NS）</td>
+          </tr>
+          <tr>
+            <td><strong><code>T16</code></strong> · 脑桥中风失语</td>
+            <td><strong><code>80.56%</code></strong>（16 类 · <code>p=0.001</code>）</td>
+            <td><strong><code>77.94%</code></strong>（15 类 · 机遇 <code>8.82%</code> · <code>p=0.001</code>）</td>
+            <td><code>i6v</code> 单独即达 <strong><code>79.41%</code></strong>，<code>PEF / 6d</code> 同步呈现显著内部语音调谐</td>
+          </tr>
+          <tr>
+            <td><strong><code>T12</code></strong> · 延髓型 ALS</td>
+            <td><strong><code>50.79%</code></strong>（23 类 · <code>p=0.001</code>）</td>
+            <td><strong><code>52.48%</code></strong>（15 类 · 机遇 <code>8.91%</code> · <code>p=0.001</code>）</td>
+            <td><code>i6v (57.43%)</code> 与 <code>55b (51.49%)</code> 主导纯默想；<code>M1 (p=0.069)</code> 与 <code>s6v (p=0.631)</code> 归零</td>
+          </tr>
+          <tr>
+            <td><strong><code>T17</code> · 完全闭锁综合征（Complete LIS）</strong></td>
+            <td><strong><code>52.10%</code></strong>（22 类 · 机遇 <code>10.08%</code> · <code>p=0.001</code>）</td>
+            <td><strong><code>32.77%</code></strong>（15 类 · 机遇 <code>10.08%</code> · <code>p=0.001</code>）</td>
+            <td>呼吸机依赖、无残余构音肌活动，<code>s6v-v (33.61%)</code> 与全阵列仍显著解码纯内部言语</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="demo-banner">
+        <strong>诚实性科学披露与 <code>V7-M4</code> 解锁态纯内部言语直出试听：</strong>
+        当精神密码门锁从 <code>LOCKED</code>（严格 <code>0.0 bit</code> 静音钳位）进入 <code>UNLOCKED</code> 态后，<code>T15</code> 纯内部默想神经信号经 <code>OrthogonalIntentReadIn</code> 直驱冻结 <code>v5</code> <code>2-Step MeanFlow</code> 发声。开放 <code>125k</code> 词表纯默想目前仍处于高难度物理边界（<code>Raw PER = 77.93%</code>，声学 <code>Wav2Vec2 WER = 88.99%</code>），以下保留原始未修饰解锁合成波形以供透明听感验证。
+      </div>
+
+      <div class="utt-card">
+        <div class="utt-header">
+          <h3 class="utt-gt"><span class="utt-id">v7 · V7-M4</span>解锁态 <code>T15</code> 纯内部默想言语直出样本（<code>utt00</code>–<code>utt04</code>）</h3>
+          <span class="utt-pill warn">Open-Vocab Pure Inner Speech Frontier (PER 77.93%)</span>
+        </div>
+        <div class="track-grid">
+          <div class="track-box v7">
+            <div class="track-label"><span>Inner Unlocked · utt00</span><span class="track-dur">0.96 s</span></div>
+            <audio controls preload="metadata" src="assets/audio/v7/utt00_inner_unlocked_F.m4a"></audio>
+          </div>
+          <div class="track-box v7">
+            <div class="track-label"><span>Inner Unlocked · utt01</span><span class="track-dur">0.57 s</span></div>
+            <audio controls preload="metadata" src="assets/audio/v7/utt01_inner_unlocked_F.m4a"></audio>
+          </div>
+          <div class="track-box v7">
+            <div class="track-label"><span>Inner Unlocked · utt02</span><span class="track-dur">1.23 s</span></div>
+            <audio controls preload="metadata" src="assets/audio/v7/utt02_inner_unlocked_F.m4a"></audio>
+          </div>
+          <div class="track-box v7">
+            <div class="track-label"><span>Inner Unlocked · utt03</span><span class="track-dur">0.82 s</span></div>
+            <audio controls preload="metadata" src="assets/audio/v7/utt03_inner_unlocked_F.m4a"></audio>
+          </div>
+          <div class="track-box v7">
+            <div class="track-label"><span>Inner Unlocked · utt04</span><span class="track-dur">0.96 s</span></div>
+            <audio controls preload="metadata" src="assets/audio/v7/utt04_inner_unlocked_F.m4a"></audio>
+          </div>
+        </div>
+      </div>
+    </section>
 
     <section id="v5-audio-demo">
       <h2>v5 实测脑电合成语音试听（Anchor I · 自然听感 <code>noise_scale = 0.15</code> · 原文对照）</h2>
@@ -662,23 +895,23 @@
     </section>
 
     <section>
-      <h2>核心实测指标里程碑（v1 → v4 → v5 双时间锚点）</h2>
+      <h2>全代际实测指标里程碑总表（v1 → v7）</h2>
       <div class="grid" style="margin-bottom: 1rem;">
         <div class="card">
           <div class="kpi">6.03% / 9.98%</div>
           <p><strong>v5 Anchor I Mode S2</strong>（<code>noise_scale=0.15</code>）：流式 <code>Text WER</code> 与端到端真人女声 2-Step <code>Whisper WER</code>（男声 <code>15.40%</code>）</p>
         </div>
         <div class="card">
-          <div class="kpi">33.62 ms / 40.68%</div>
-          <p><strong>v5 Anchor II Mode S1-Dense</strong> 零词等、零 LM 帧同步 CPU ONNX 端到端延迟与 <code>Whisper WER</code>（<code>MCD=2.87 dB</code>）</p>
+          <div class="kpi">33.6 ms / 41.4 ms</div>
+          <p><strong>零 LM 双模式实时线</strong>：<code>v5 Mode S1-Dense</code>（<code>33.6 ms / 40.68%</code>）与 <code>v6 Mode S1.5 RNN-T</code>（<code>41.4 ms / 46.54%</code>，较 <code>S1</code> 降 <code>18.63 pp</code>）</p>
         </div>
         <div class="card">
-          <div class="kpi">9.71% / 8.51%</div>
-          <p><strong>v5 Stage 1</strong> <code>B2V25</code> 测试 <code>Raw PER</code> 与 Anchor I 严格前瞻未见日 <code>t15_day195</code> 25 句（<code>13 s</code>）校准 <code>PER</code></p>
+          <div class="kpi">81.25% / 0.0 FWW</div>
+          <p><strong>v6 副语言表现力 &amp; <code>Always-On</code></strong>：<code>day482</code> 疑问/陈述语调 <code>81.25%</code>；<code>5.80 min</code> 连续流零误唤醒、零误播词、<code>100%</code> 召回</p>
         </div>
         <div class="card">
-          <div class="kpi">-17.49 pts PER</div>
-          <p><strong>v5 Anchor II 2025 慢性漂移</strong>：5 个未见 2025 会话 0-shot <code>PER</code> 降至 <code>54.57%</code>，50 句（<code>16.6 s</code>）均值 <code>45.87%</code>（<code>01.12</code> 达 <code>32.67%</code>）</p>
+          <div class="kpi">0.0 bit / LIS p=0.001</div>
+          <p><strong>v7 内部言语与隐私门锁</strong>：<code>T12</code> 精神密码 <code>59.14% TPR / 6.49% FPR / 0.0-bit</code> 泄露；完全闭锁 <code>T17 LIS</code> <code>52.10% / 32.77%</code></p>
         </div>
       </div>
       <table>
@@ -686,6 +919,8 @@
           <tr><th>代际与阶段</th><th>语料与实验锚点</th><th>关键实测结果</th></tr>
         </thead>
         <tbody>
+          <tr><td><strong>v7 (<code>V7-M1..M4</code>)</strong> · 内部言语与隐私防火墙</td><td><em>Cell</em> 2025 四患者（<code>T12/T15/T16/T17 LIS</code>）+ 15 阵列 HCP</td><td><code>T15</code> 正交迁移 <strong>-10.24 pp PER</strong> · 精神密码 <strong>59.14% TPR / 6.49% FPR / 0.0 bit</strong> · <code>T17 LIS</code> <strong>52.10% / 32.77%</strong> · <code>i6v/55b</code> vs <code>M1</code> 分离</td></tr>
+          <tr><td><strong>v6 (<code>V6-M1..M5</code>)</strong> · 副语言 × <code>S1.5</code> × 零提示自愈</td><td><code>day482</code> 控制集 + <em>Nature 2025</em> <code>.h5</code> + 2025 5-Sess 连续流</td><td>疑问/陈述 <strong>81.25%</strong> · 零 LM <code>S1.5</code> <strong>41.4 ms / 46.54%</strong> · <code>2025.03.14</code> 无监督自愈 <strong>-10.04 pp</strong> · <code>Always-On</code> <strong>0.0 FWW/10m</strong></td></tr>
           <tr><td><strong>v5 A1/A2</strong> · 100h 声学底座</td><td><code>LibriTTS-R 100h</code> 160 说话人（<code>hidden=512</code>）48 句常长盲测</td><td><code>2-Step MeanFlow</code>：<code>Whisper 14.38%</code>（流式 <code>14.29%</code>）· <code>W2V 19.39%</code>（较 1-Step 降 9.89 pts）</td></tr>
           <tr><td><strong>v5 Anchor I</strong> · <code>prospective_day195</code></td><td>严格 <code>&lt;= 2024.02.15</code>（27 B2T + 37 B2V，0% 句重叠，<code>ns=0.15</code>）</td><td><code>Raw PER = 9.82%</code> · <code>day195</code> 25 句 <code>8.51%</code> · <code>S2 Text 6.03%</code> · 女声 <strong>Whisper 9.98%</strong> · <code>S1 33.95 ms / 50.32%</code></td></tr>
           <tr><td><strong>v5 Anchor II</strong> · <code>prospective_2025_drift</code></td><td>严格 <code>&lt;= 2025.01.10</code>（40 B2T + 37 B2V，0% 句重叠，<code>ns=0.15</code>）</td><td><code>Raw PER = 9.71%</code> · <code>S1 33.62 ms</code> / <strong>Whisper 40.68%</strong> · 2025 5-Sess 0-shot <code>54.57%</code> → 50 句 <strong>45.87%</strong></td></tr>
@@ -695,27 +930,30 @@
       </table>
       <figure class="diagram-frame">
         <img src="assets/neuroflow_training_pipeline.svg" alt="NeuroFlow-Voice Full-Stage Decoupled Training and Adaptation Pipeline" loading="lazy" />
-        <figcaption class="diagram-caption">图 2：从 Phase 1 声学先验、Phase 2 纵向 SSL、v3 跨脑迁移到 v4/v5 双语料协同与两阶段微调的全链路架构演进。</figcaption>
+        <figcaption class="diagram-caption">图 2：从 Phase 1 声学先验、Phase 2 纵向 SSL、v3 跨脑迁移、v4/v5 双语料协同到 v6 副语言自愈与 v7 内部言语隐私防火墙的全链路演进。</figcaption>
       </figure>
     </section>
 
     <section>
-      <h2>一键拉取开源权重与 1 分钟零数据自检</h2>
+      <h2>一键拉取开源权重与 1 分钟零数据自检（v1–v7）</h2>
       <pre>git clone https://github.com/INNVATION1/NeuroFlow-Voice.git
 cd NeuroFlow-Voice
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -e ".[dev]"
 
-# 1. 运行零数据因果与数值等价全套单测（25/25 通过，无需 GPU）
-.venv/bin/pytest -v tests/test_f9_v5_plan_a.py
+# 1. 运行 v5 + v6 + v7 零数据严格因果、零泄露与精神密码门锁单测（无需 GPU）
+.venv/bin/pytest -v tests/test_f9_v5_plan_a.py tests/test_f10_v6_expressive_and_selfheal.py tests/test_f11_v7_inner_and_privacy_gate.py
 
-# 2. 从 Hugging Face Hub 一键拉取 v5 开源预训练权重（无需从头训练 100h 底座）
-.venv/bin/python scripts/download_v5_pretrained_weights.py --anchor prospective_day195</pre>
+# 2. 从 Hugging Face Hub 一键拉取 v5 100h 底座与前端权重
+.venv/bin/python scripts/download_v5_pretrained_weights.py --anchor prospective_day195
+
+# 3. 拉取 v6/v7 模块化权重、实测报告与 24 kHz 音频样本 (TYTYZhu/NeuroFlow-Voice-v6-v7)
+.venv/bin/python -c "from huggingface_hub import snapshot_download; snapshot_download('TYTYZhu/NeuroFlow-Voice-v6-v7', local_dir='outputs/hf_v6_v7')"</pre>
     </section>
 
     <footer>
-      <span>NeuroFlow-Voice · Part of <a href="https://github.com/INNVATION1/BCI-Research" target="_blank" rel="noopener">BCI-Research</a> · Weights: <a href="https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v5" target="_blank" rel="noopener">TYTYZhu/NeuroFlow-Voice-v5</a></span>
-      <span>Code: MIT License · Studio Prior: LibriTTS-R (CC BY 4.0) · Neural Bench: Dryad T15 (CC0 1.0)</span>
+      <span>NeuroFlow-Voice · Part of <a href="https://github.com/INNVATION1/BCI-Research" target="_blank" rel="noopener">BCI-Research</a> · Weights: <a href="https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v5" target="_blank" rel="noopener">v5</a> · <a href="https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v6-v7" target="_blank" rel="noopener">v6-v7</a></span>
+      <span>Code: MIT · Prior: LibriTTS-R (CC BY 4.0) · Neural: Dryad T15 (CC0) &amp; Cell 2025 Kunz et al. (CC0)</span>
     </footer>
   </main>
   <script>
