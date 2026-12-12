@@ -9,6 +9,7 @@
 > * 下一代立项与前瞻架构规范（`v6` & `v7`）：[06_V6_Charter_And_V7_Architecture_Spec.md](./06_V6_Charter_And_V7_Architecture_Spec.md)
 > * 第六代脑控副语言语调、零 LM `Mode S1.5` 与跨年免校准自愈白皮书（`v6`）：[07_V6_Expressive_And_SelfHeal_Report.md](./07_V6_Expressive_And_SelfHeal_Report.md)
 > * 第七代内部默想言语解耦、精神密码隐私防火墙与四患者 `LIS` 标度律白皮书（`v7`）：[08_V7_InnerSpeech_And_Privacy_Report.md](./08_V7_InnerSpeech_And_Privacy_Report.md)
+> * 🌐 **临床跨患者 `ECoG / 3D-sEEG` 新主线白皮书（冻结本报告 `v5` `100h` 声学底座 × Meta `Universal Brain` 零泄露因果蒸馏）**：[09_V5_UniversalBrain_Clinical_iEEG_Report.md](./09_V5_UniversalBrain_Clinical_iEEG_Report.md)（开源权重：[TYTYZhu/NeuroFlow-Voice-v5-Clinical-iEEG](https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v5-Clinical-iEEG)）
 > * 项目快速上手指南：[README.md](./README.md)
 > * 🤗 **Hugging Face 开源预训练权重**：[TYTYZhu/NeuroFlow-Voice-v5](https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v5)（一键拉取：[`scripts/download_v5_pretrained_weights.py`](./scripts/download_v5_pretrained_weights.py)）
 > * 🔊 **在线试听 v5 实测音频样本（`noise_scale = 0.15` × `utt00–utt04` 原文对照）**：[NeuroFlow-Voice Live Demo Pages](https://innvation1.github.io/NeuroFlow-Voice/#v5-audio-demo)

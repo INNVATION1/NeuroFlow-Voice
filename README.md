@@ -4,6 +4,7 @@
 ![Architecture: SAPPI + 2-Step MeanFlow](https://img.shields.io/badge/GenAI-1%2F2--Step%20MeanFlow%20(Vocos%20%2B%20Mimi)-8A2BE2)
 ![Causality: 0.0ms Lookahead](https://img.shields.io/badge/Streaming-Zero%20Future%20Leakage%20(%3C34ms%20S1)-success)
 [![Hugging Face Models](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-TYTYZhu%2FNeuroFlow--Voice--v5-FFD21E)](https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v5)
+[![Hugging Face Clinical iEEG](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-v5--Clinical--iEEG-f59e0b)](https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v5-Clinical-iEEG)
 [![Hugging Face v6/v7](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-TYTYZhu%2FNeuroFlow--Voice--v6--v7-FFD21E)](https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v6-v7)
 [![Live HF Space](https://img.shields.io/badge/%F0%9F%A7%A0%20Live%20Inference-HF%20Space%20WASM%20Demo-10b981)](https://huggingface.co/spaces/TYTYZhu/NeuroFlow-Voice-v5-Demo)
 
@@ -13,13 +14,18 @@
 * 🚀 第二代（`v2 · Option A · F4–F6`）真人 40 说话人声学底座 × 45-Session 纵向预训练白皮书：[02_Longitudinal_And_AudioPrior_Report.md](./02_Longitudinal_And_AudioPrior_Report.md)
 * 🏆 第三代（`v3 · Route 1 + Phase 3`）高可懂度因果韵律-词束桥接 × 11 被试 3D 空间核跨脑基座白皮书：[03_CrossSubject_And_HighIntelligibility_Report.md](./03_CrossSubject_And_HighIntelligibility_Report.md)
 * ⚡ 第四代（`v4 · F8–F11`）*Nature 2025* `T15 Brain-to-Voice 2025`（`10 ms`）三模态编码 × 零步恒等密集 `1-Step MeanFlow` 白皮书：[04_V4_BrainToVoice25_Evaluation_Report.md](./04_V4_BrainToVoice25_Evaluation_Report.md)
-* 🌟 第五代（`v5 · Plan A · A1–A5`）`LibriTTS-R 100h` `2-Step MeanFlow` × 双语料严格前瞻协同 × `33.6 ms` 构音障碍帧同步白皮书：[05_V5_PlanA_DualCorpus_2StepMeanFlow_Report.md](./05_V5_PlanA_DualCorpus_2StepMeanFlow_Report.md)
-* 🧭 第六代立项与第七代架构规范书：[06_V6_Charter_And_V7_Architecture_Spec.md](./06_V6_Charter_And_V7_Architecture_Spec.md)
-* 🎭 **第六代（`v6 · V6-M1..M5`）脑控副语言语调 × `Mode S1.5` 流式 `RNN-T` × 2025 零提示句漂移自愈 × `Always-On` 白皮书**：[07_V6_Expressive_And_SelfHeal_Report.md](./07_V6_Expressive_And_SelfHeal_Report.md)
-* 🔐 **第七代（`v7 · V7-M1..M4`）内部默想言语子空间正交解耦 × 精神密码隐私门锁 × 四患者完全闭锁（`LIS`）标度律白皮书**：[08_V7_InnerSpeech_And_Privacy_Report.md](./08_V7_InnerSpeech_And_Privacy_Report.md)
-* 🤗 **Hugging Face 开源预训练权重与评测归档**：[TYTYZhu/NeuroFlow-Voice-v5](https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v5) · [TYTYZhu/NeuroFlow-Voice-v6-v7](https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v6-v7)
+* 🌟 **第五代（`v5 · Plan A · A1–A5` · 当前核心主干底座）** `LibriTTS-R 100h` `2-Step MeanFlow` × 双语料严格前瞻协同 × `33.6 ms` 构音障碍帧同步白皮书：[05_V5_PlanA_DualCorpus_2StepMeanFlow_Report.md](./05_V5_PlanA_DualCorpus_2StepMeanFlow_Report.md)
+* 🌐 **临床跨患者新主线（`v5 × Universal Brain Clinical iEEG`）** 11.3 万小时脑基座 `iEEG` 微调 × `0.0 ms` 零泄露因果蒸馏 × 冻结 `v5` `100h 2-Step MeanFlow` 白皮书：[09_V5_UniversalBrain_Clinical_iEEG_Report.md](./09_V5_UniversalBrain_Clinical_iEEG_Report.md)（`Angrick 2025` `128-ch` ALS `50words` 因果蒸馏 **`WER 57.67% / PER 66.28%`** 较从零训练 **`-12.00 pp / -10.97 pp`**、`25%` 低数据 **`-16.69 pp PER`**；`Dutch` `10` 人 `3D-sEEG` 未见新脑 `0-Shot / 10-Word` 全面胜出；`Bouchard 2013` `256-ch` `EC2` 因果蒸馏 **`PER 63.36%`** / 活跃帧音素准确率 **`47.45%`** 较从零训练 **`-6.08 pp / +5.74 pp`**，单核 CPU ONNX **`6.54–7.21 ms`**）
+* 🗂️ *历史探索分支归档（`v6 / v7` 单微电极边际边界实验，见下方复盘反思）*：[06_V6_Charter_And_V7_Architecture_Spec.md](./06_V6_Charter_And_V7_Architecture_Spec.md) · [07_V6_Expressive_And_SelfHeal_Report.md](./07_V6_Expressive_And_SelfHeal_Report.md) · [08_V7_InnerSpeech_And_Privacy_Report.md](./08_V7_InnerSpeech_And_Privacy_Report.md)
+
+> [!NOTE]
+> **🧭 代际演进工程反思（为何确立 `v5` 为正统主干，并将 `v6 / v7` 归档为单点边界探索？）**：
+> 1. **`v5` 已完成“通用声学下半身”与“单患者微电极上半身”的双重收敛**：`45D SAPPI -> LibriTTS-R 100h (160 人 2-Step MeanFlow)` 完全独立于脑电传感器与受试者，在 `T15` 微电极上已达 `6.03% Text WER` / `9.98% Whisper WER` 与 `33.62 ms` `Mode S1-Dense`（`40.68% Whisper WER`）。
+> 2. **对 `v6 / v7` 路线的诚实反思**：在 `T15` 单一 Utah 微电极受试者的小样本子任务（24–48 句）上继续堆叠局部补丁出现了显著的边际收益递减与主指标折损——`v6` 注入主动副语言残差导致 `Mode S2 Whisper WER` 由 `9.98%` 退化至 `17.04%`，`Mode S1.5`（`41.4 ms / 46.54%`）在延迟与词错率上均未超越 `v5 Mode S1-Dense`（`33.6 ms / 40.68%`），零提示 Sinkhorn 自愈在 5 个漂移会话上的宏平均 `PER` 仅微动 `-0.53 pp`；`v7` 虽在神经科学上证实了 `i6v/55b` 与 `M1` 的默想解剖双分离及 `0.0-bit` 门锁安全性，但 `125k` 开放词表纯内部言语受限于生理信噪比（合成 `WER 88.99%`），尚不足以支撑开放自由语音合成。
+> 3. **回归临床主航道**：`v5` 真正待突破的结构性短板并非 `T15` 单人边角特性，而是让这套被试无关的 `100h 2-Step MeanFlow` 声学底座走出全球仅个位数的 Utah 微电极孤岛，结合大规模预训练脑电基础模型（`Universal Brain`）与因果知识蒸馏，服务临床成百上千例主流 **`ECoG / sEEG`** 患者。
+* 🤗 **Hugging Face 开源预训练权重与评测归档**：[TYTYZhu/NeuroFlow-Voice-v5](https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v5) · [TYTYZhu/NeuroFlow-Voice-v5-Clinical-iEEG](https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v5-Clinical-iEEG) · [TYTYZhu/NeuroFlow-Voice-v6-v7](https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v6-v7)
 * 🧠 **Hugging Face 在线实时推理演示页（纯浏览器 ONNX Runtime Web WASM SIMD · `17.3 ms/帧` 1-Step / `48.0 ms` 端到端实测）**：[TYTYZhu/NeuroFlow-Voice-v5-Demo](https://huggingface.co/spaces/TYTYZhu/NeuroFlow-Voice-v5-Demo)
-* 🔊 **在线试听 `v5 / v6 / v7` 实测脑电合成语音与隐私门锁展示页（`Mode S2-v6` 表现力 × `41.4 ms Mode S1.5` × `day482` 主动语调 × `v7` 解锁默想）**：[NeuroFlow-Voice Live Demo Pages](https://innvation1.github.io/NeuroFlow-Voice/#v6-audio-demo) · [v5 对比试听](https://innvation1.github.io/NeuroFlow-Voice/#v5-audio-demo)
+* 🔊 **在线试听临床 `ECoG` 蒸馏合成与 `v5 / v6 / v7` 实测语音展示页**：[临床 ALS `128-ch` ECoG 蒸馏 AB 对照](https://innvation1.github.io/NeuroFlow-Voice/#v5-ubm-ieeg-demo) · [v5 对比试听](https://innvation1.github.io/NeuroFlow-Voice/#v5-audio-demo) · [v6/v7 归档试听](https://innvation1.github.io/NeuroFlow-Voice/#v6-audio-demo)
 
 > 🔗 **系列开源仓库矩阵导航（Ecosystem Cross-Links）**：
 > * 📚 **全栈理论与实验母仓**：[BCI-Research（面向 EE + SWE 的 12 周脑机接口从零入门课程库）](https://github.com/INNVATION1/BCI-Research)（本项目亦以 `git subtree` 方式同步维护于母仓 `Project_NeuroFlow_Voice/` 子目录）
@@ -55,6 +61,7 @@
 | **v5 (`Plan A · A1–A5`)**<br>100h `2-Step` × 双语料协同 | [`run_v5_plan_a.py`](./scripts/run_v5_plan_a.py) | `LibriTTS-R 100h`（160 人）+ `T15` `B2V25` + `B2T25`（双因果锚点） | **A1/A2**：`hidden=512` `2-Step MeanFlow` + 可微可懂度 Polish<br>**A3–A5**：双语料零泄露协同前端 + Stage 3A 跨韵律蒸馏 + `DysarthricRefractoryPacer` + Stage 3B Gated-LoRA | **`B2V25` Raw PER 降至 `9.71%–9.82%`**，留出日 `day195` 25 句达 **`8.51%`**；`Mode S2`（`ns=0.15`）提交 **`Text WER 6.03%`**、女声 2-Step **`Whisper WER 9.98%`**；零 LM `Mode S1-Dense` **`33.62 ms` / `Whisper 40.68%`**；2025 慢性漂移 5-session 0-shot PER 直降 **`17.49 pts`** |
 | **v6 (`V6-M1..M5`)**<br>副语言 × `S1.5` × 零提示自愈 | [`run_v6_expressive_and_selfheal.py`](./scripts/run_v6_expressive_and_selfheal.py) | `T15` `day482` 控制集 + *Nature 2025* `.h5` + 2025 5-Session 连续流 | **训练**：`VolitionalProsodyResidualBridge`、`CausalRNNTBridge`、`SinkhornLoRASessionReadIn`（`Test-Then-Adapt`）<br>**冻结**：`v5` 100h `2-Step MeanFlow` + Anchor I/II 主干 | `day482` **疑问/陈述语调 `81.25%`**；零 LM `Mode S1.5` **`41.4 ms` / `Whisper WER 46.54%`**（较 `S1` `-18.63 pp`）；`2025.03.14` 零提示句自愈 **`PER 66.69% -> 56.65%`**；`Always-On` **`0.0 FWW/10m`**（`100%` 召回） |
 | **v7 (`V7-M1..M4`)**<br>内部言语 × 精神密码 × `LIS` | [`run_v7_inner_speech_and_privacy.py`](./scripts/run_v7_inner_speech_and_privacy.py) | *Cell 2025* `T12/T15/T16/T17` 四患者（含完全闭锁 `LIS`）+ `15` 阵列 `HCP` | **训练**：正交子空间解耦迁移、`CausalMentalPasswordGate`、四患者 `Attempted vs. Pure Inner` 标度律<br>**冻结**：`v5` 声学底座 + `LOCKED` 硬件零泄露钳位 | `T15` 开放词表纯默想正交迁移 **`PER -10.24 pp`**；`T12` 精神密码 **`TPR 59.14%` / 默想误解锁 `6.49%` / `0.0 bit` 泄露**；四患者（含完全闭锁 `T17 LIS` `52.10% / 32.77%`）全显著 `p=0.001`，揭示 **`i6v/55b` 保留 vs. `M1` 归零** 解剖分离 |
+| **`v5 × Universal Brain`**<br>临床跨患者 `iEEG` 新主线 | [`run_v5_ubm_ieeg.py`](./scripts/run_v5_ubm_ieeg.py) | `Angrick 2025` `128-ch` ALS ECoG + `Dutch` 10 人 `3D-sEEG` + `Bouchard 2013` `256-ch` vSMC ECoG | **Stage A (`.venv_ubm`)**：`Universal Brain` (`tiny/small/base`) + `Rank-16 LoRA` LP-FT<br>**Stage B**：`0.0 ms` `CausalDistilledIEEGStudent`<br>**冻结**：`v5` `100h 2-Step MeanFlow` | `Angrick 50words` 因果蒸馏 **`WER 57.67% / PER 66.28%`**（较从零训练 **`-12.00 / -10.97 pp`**，`25%` 低数据 **`-16.69 pp PER`**）；`Dutch` 未见脑 `sub-03 / sub-08` 10 词/0-shot **`PER -2.45 / -5.06 pp`**；`Bouchard EC2` `256-ch` **`PER 63.36%` / 帧音素 `47.45%`**（**`-6.08 / +5.74 pp`**），CPU ONNX **`6.54–7.21 ms`** |
 
 ---
 
@@ -160,6 +167,13 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 # [v7 · V7-M1..M4] 拉取 Cell 2025 内部言语/完全闭锁 (T12/T15/T16/T17) 公开数据并运行正交子空间解耦 + 精神密码隐私门锁评测
 .venv/bin/python scripts/download_v7_inner_datasets.py --target-root /path/to/kunz_2025_inner_speech
 .venv/bin/python scripts/run_v7_inner_speech_and_privacy.py --inner-root /path/to/kunz_2025_inner_speech
+
+# [v5 × Universal Brain Clinical iEEG] 方式 1：从 Hugging Face Hub 直接拉取因果蒸馏学生权重 (.pt + .onnx) 与评测报告
+.venv/bin/python scripts/download_v5_ubm_ieeg_weights.py --suite all --include-reports
+
+# [v5 × Universal Brain Clinical iEEG] 方式 2：冻结复用 v5 100h 声学底座 + 隔离 .venv_ubm 教师微调与 0.0 ms 因果蒸馏重训
+.venv/bin/python scripts/download_v5_pretrained_weights.py --anchor prior_only
+.venv/bin/python scripts/run_v5_ubm_ieeg.py --phase all --ubm-python /path/to/.venv_ubm/bin/python
 ```
 
 ---
@@ -211,6 +225,7 @@ NeuroFlow-Voice/                             # (母仓内对应 Project_NeuroFlo
 ├── 06_V6_Charter_And_V7_Architecture_Spec.md         # v6 立项与 v7 架构设计规范书
 ├── 07_V6_Expressive_And_SelfHeal_Report.md           # v6 (V6-M1..M5) 副语言语调 × Mode S1.5 × 零提示自愈 × Always-On 白皮书
 ├── 08_V7_InnerSpeech_And_Privacy_Report.md           # v7 (V7-M1..M4) 内部言语解耦 × 精神密码隐私锁 × 4-Patient LIS 标度律白皮书
+├── 09_V5_UniversalBrain_Clinical_iEEG_Report.md      # v5 × Universal Brain 临床 ECoG/3D-sEEG 跨患者因果蒸馏白皮书
 ├── pyproject.toml                           # 包依赖、ruff 与 mypy --strict 静态检查配置
 ├── src/neuroflow/                           # 核心 Python 包源码
 │   ├── dsp/                                 # 因果半高斯平滑、sEEG 多子带滤波与零泄露归一化
@@ -226,6 +241,7 @@ NeuroFlow-Voice/                             # (母仓内对应 Project_NeuroFlo
 │   ├── v5_plan_a/                           # v5 100h 先验、可微可懂度损失、双锚点防火墙、Gated-LoRA 与 Stage 3A/3B
 │   ├── v6_expressive_selfheal/              # v6 主动韵律残差桥接、流式 RNN-T、Sinkhorn 零提示自愈与 Always-On 引擎
 │   ├── v7_inner_privacy/                    # v7 内部言语子空间正交解耦、精神密码隐私防火墙与四患者 LIS 标度律
+│   ├── ubm_ieeg/                            # v5 × Universal Brain 临床 iEEG 离线 LoRA 教师桥接与 0.0 ms 因果蒸馏学生
 │   ├── runtime/                             # v1 流式引擎与 DualClockSAPPIRuntime + pylsl 闭环收发
 │   └── eval/                                # Kubichek MCD、高频调制锐度 (HF Flux)、Whisper + Wav2Vec2 双裁判与 PER/WER
 ├── scripts/                                 # 免登录数据拉取、Phase 1–3 / Route 1 / v4 训练评测与 HTML 生成脚本
@@ -258,6 +274,10 @@ NeuroFlow-Voice/                             # (母仓内对应 Project_NeuroFlo
   * **同脑 `Overt -> Pure Inner Speech` 流形几何与正交迁移（`V7-M1`）**：量化 `T15` 尝试发声与纯内部言语前 16 主角（最小 `9.88°`、中位 `32.50°`、$\overline{\cos^2\theta}=0.5639$），在混合 `125k` 开放大词表纯内部言语上通过正交子空间对齐迁移将 `PER` 从从零训练的 `88.17%` 压至 **`77.93%`（`-10.24 pp`）**；
   * **符合 `IEC 62304` 联锁范式的认知隐私防火墙（`V7-M2`）**：`CausalMentalPasswordGate`（精神口令 `"chitty chitty bang bang"`）在 `T12` 上实现 **`59.14%` 口令唤醒召回率**，将无提示自发默想误解锁率压至 **`6.49%`**、静默心算/序列记忆误解锁率压至 **`8.33%`**，且 `LOCKED` 态下游 `45D SAPPI` 信息泄露严格为 **`0.0000 bits`**（单核 CPU 单步 `P50 = 3.55 ms`）；
   * **四患者临床失语/完全闭锁（`LIS`）标度律与 `15` 阵列皮层解剖分离发现（`V7-M3`）**：横跨 `T15`、`T16`（纯内部言语 `77.94%`）、`T12`（纯内部言语 `52.48%`）与**呼吸机依赖完全闭锁综合征受试者 `T17`（`lis_attempted = 52.10%`, `lis_inner = 32.77%`）** 全部达到 `1,000` 次置换检验 **`p = 0.001`** 极显著解码；15 阵列 `HCP` 分区消融揭示**腹侧前运动皮层 `i6v` 与中额回 `55b` 强力保留纯内部言语表征，而初级运动皮层 `M1` 与背侧 `s6v` 在纯默想时跌落至随机机遇线（`p > 0.06` NS）**。
+* **`v5 × Universal Brain` 临床颅内脑电跨患者新主线（GCE `Tesla V100` 训练 × 单核 CPU `ONNX` 闭环实测，见 [09 白皮书](./09_V5_UniversalBrain_Clinical_iEEG_Report.md)）**：
+  * **Phase 1A（`Angrick 2025` 临床 ALS 慢性 `128-ch` ECoG）**：在 `50words`（`1,500 train / 200 val / 300 test`）上，`Stage A` `Universal Brain` 随容量单调提升（`Tiny 88.28% -> Small-LoRA 80.01% -> Base-LoRA 77.39% PER, VAD AUROC 0.9699`）；`Stage B` **`0.0 ms` 零泄露因果蒸馏学生**（单核 CPU ONNX `P50 = 6.54 ms`, `max_future_leak = 0.0`）直连 100% 冻结 `v5 100h 2-Step MeanFlow`，达成 **`57.67% WER`（`42.33%` 词准确率）/ `66.28% PER`**，较同架构从零训练直降 **`-12.00 pp WER / -10.97 pp PER`**（`25%` 极低数据量下直降 **`-16.69 pp PER`**）并反超非因果 `UBM-Base-LoRA` 教师 `-18.00 pp WER`；相隔 `+17` 个月远期会话仅微调 `<0.25%` 空间核参数（`11.7 s`）即由 `96.94%` 恢复至 **`79.59%–81.63% WER`**；在 `NGSLS` ~700 词单次曝光开放词表上将 `PER` 压至 **`89.06%`**（`VAD AUROC 0.8457` vs 从零训练 `91.20% / 0.8250`）；
+  * **Phase 1B（`Dutch-iBIDS` 10 人 `3D-sEEG` 跨脑迁移）**：8 位 Held-In 受试者预训练后迁移至完全未见新脑，`UBM-Distilled` 在 `sub-03`（`127` 导）`0-Shot / 10` 词校准上超越从零训练（`92.46% vs 94.91% PER, -2.45 pp`），并在稀疏触点新脑 `sub-08`（`54` 导）`0-Shot` 上打破从零训练的 `100.0%` 空白坍缩（**`94.94% PER, -5.06 pp`**，`VAD AUROC -> 0.5522`）；
+  * **Phase 2（`Bouchard 2013` 高密度 `256-ch` vSMC ECoG 英语 CV 音节构音）**：在焦点 vSMC 覆盖的 `EC2`（`378` 测试试次）上，`Stage A` 由 `UBM-Small 79.63%` 显著缩放至 **`UBM-Base-LoRA 68.65% PER`**（`VAD AUROC 0.9953`），`0.0 ms` 因果蒸馏学生进一步突破至 **`63.36% PER`**（较从零训练 **`-6.08 pp`**）、**活跃发声帧音素准确率 `47.45%`（`+5.74 pp`）**、`VAD AUROC 0.9023`（`+0.0809`）与能量相关性 `r = 0.7139`（`+0.1698`），单核 CPU ONNX 仅 **`7.12 ms`**；在广域网格双倍样本的 `GP31`（`904` 测试试次）上量化了空间信噪比饱和边界（`UBM-Base-LoRA 78.10% PER`、因果学生 `80.09% PER`、硬标签 `C->V` 边界 `MAE = 76.7 ms`、`25%` 低数据活跃帧准确率 `+1.87 pp`）。
 * **Colab CUDA GPU 跨硬件复现一致性核验**：同套 `v2 / v3` 流水线在 Colab CUDA GPU 重跑实现 `Phase 1 MCD_oracle = 2.94 dB`、`v3 Route 1` 728 句流式 `Text WER = 24.09%`、48 句端到端真人女声 `WER = 44.25%` 与 `Phase 3` 未见 `sub-03` 零样本 `VAD AUROC = 0.7697`。
 
 ---

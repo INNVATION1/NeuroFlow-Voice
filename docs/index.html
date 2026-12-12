@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NeuroFlow-Voice | v1–v7 实时脑机语音基座：160 人 2-Step MeanFlow × 副语言自愈 × 内部言语隐私防火墙</title>
+  <title>NeuroFlow-Voice | v5 160人 2-Step MeanFlow × Universal Brain 临床 iEEG 因果蒸馏主线 (&amp; v6/v7 探索归档)</title>
   <style>
     :root {
       --bg: #0c0f1d;
@@ -352,31 +352,102 @@
   <main class="container">
     <header class="hero">
       <div class="badge-row">
-        <span class="badge">0.0 ms Future Leakage (v1–v7)</span>
-        <span class="badge">v5 Mode S2 Female Whisper: 9.98%</span>
-        <span class="badge">v6 Question Intonation: 81.25% · Mode S1.5: 41.4 ms</span>
-        <span class="badge">v7 Mental Password: 0.0-bit Locked Leak · Complete LIS p=0.001</span>
-        <span class="badge hf">🤗 Open Weights: v5 + v6-v7 on Hugging Face</span>
+        <span class="badge">0.0 ms Future Leakage · CPU ONNX 6.5–13.9 ms</span>
+        <span class="badge">v5 Studio Prior: Mode S2 Female Whisper 9.98% · S1 33.6 ms</span>
+        <span class="badge">NEW Clinical iEEG Mainline: ALS 128-ch ECoG -12.0 pp WER · 256-ch EC2 63.36% PER</span>
+        <span class="badge hf">🤗 Open Weights: v5 + v5-Clinical-iEEG + v6-v7 on Hugging Face</span>
       </div>
-      <h1>NeuroFlow-Voice（v1 → v7）</h1>
+      <h1>NeuroFlow-Voice（<code>v5</code> 主干 × <code>Universal Brain</code> 临床 <code>iEEG</code> 新主线）</h1>
       <p class="subtitle">
-        严格零未来前瞻实时脑机语音合成全栈基座：融合 <code>v5</code> 160 说话人 <code>2-Step MeanFlow</code> 与双语料前瞻前端、<code>v6</code> 脑控主动语调桥接（<code>81.25%</code> 疑问/陈述）× 零 LM <code>Mode S1.5</code>（<code>41.4 ms</code>）× 2025 零提示句漂移自愈 × <code>Always-On</code>（<code>0.0 FWW/10m</code>），以及 <code>v7</code> 同脑内部默想言语正交解耦 × <code>IEC 62304</code> 精神密码隐私门锁 × 四患者完全闭锁（<code>Complete LIS</code>）标度律。
+        严格零未来前瞻实时脑机语音合成全栈基座：以 100% 冻结的 <strong><code>v5</code> 160 说话人 <code>100h 2-Step MeanFlow</code></strong>（<code>T15</code> 微电极 <code>9.98% Whisper WER / 33.6 ms S1</code>）为通用声学下半身，结合 Meta <strong><code>Universal Brain</code>（11.3 万小时多模态脑基座）离线微调与 <code>0.0 ms</code> 因果知识蒸馏</strong>，将实时真人语音合成拓展至主流临床 <strong><code>128-ch</code> ALS 慢性 <code>ECoG</code>、<code>10</code> 人 <code>3D-sEEG</code> 与 <code>256-ch</code> 高密度构音 <code>ECoG</code></strong>（同时完整保留 <code>v6 / v7</code> 单微电极边界探索归档）。
       </p>
       <div class="cta-row">
         <a class="btn live" href="https://huggingface.co/spaces/TYTYZhu/NeuroFlow-Voice-v5-Demo" target="_blank" rel="noopener">🧠 在线实时推理 Space (WASM 48ms)</a>
-        <a class="btn primary" href="#v6-audio-demo">🎭 试听 v6 表现力 &amp; Mode S1.5</a>
-        <a class="btn primary" href="#v7-inner-privacy">🔐 v7 内部言语 &amp; 隐私门锁</a>
-        <a class="btn" href="#v5-audio-demo">🔊 试听 v5 脑电合成 (ns=0.15)</a>
-        <a class="btn hf" href="https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v6-v7" target="_blank" rel="noopener">🤗 HF v6-v7 权重</a>
-        <a class="btn hf" href="https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v5" target="_blank" rel="noopener">🤗 HF v5 权重</a>
+        <a class="btn primary" href="#v5-ubm-ieeg-demo">🌐 临床 ECoG/sEEG 蒸馏新主线试听</a>
+        <a class="btn primary" href="#v5-audio-demo">🔊 试听 v5 微电极主干 (9.98% WER)</a>
+        <a class="btn" href="#v6-audio-demo">🗂️ v6/v7 边界探索归档</a>
+        <a class="btn hf" href="https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v5-Clinical-iEEG" target="_blank" rel="noopener">🤗 HF 临床 iEEG 权重</a>
+        <a class="btn hf" href="https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v5" target="_blank" rel="noopener">🤗 HF v5 底座权重</a>
+        <a class="btn hf" href="https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v6-v7" target="_blank" rel="noopener">🤗 HF v6-v7 归档</a>
+        <a class="btn" href="https://github.com/INNVATION1/NeuroFlow-Voice/blob/main/09_V5_UniversalBrain_Clinical_iEEG_Report.md" target="_blank" rel="noopener">09 临床 iEEG 白皮书</a>
+        <a class="btn" href="https://github.com/INNVATION1/NeuroFlow-Voice/blob/main/05_V5_PlanA_DualCorpus_2StepMeanFlow_Report.md" target="_blank" rel="noopener">05 v5 主干白皮书</a>
         <a class="btn" href="https://github.com/INNVATION1/NeuroFlow-Voice" target="_blank" rel="noopener">GitHub 源码仓库</a>
-        <a class="btn" href="https://github.com/INNVATION1/NeuroFlow-Voice/blob/main/07_V6_Expressive_And_SelfHeal_Report.md" target="_blank" rel="noopener">v6 白皮书</a>
-        <a class="btn" href="https://github.com/INNVATION1/NeuroFlow-Voice/blob/main/08_V7_InnerSpeech_And_Privacy_Report.md" target="_blank" rel="noopener">v7 白皮书</a>
-        <a class="btn" href="https://github.com/INNVATION1/NeuroFlow-Voice/blob/main/05_V5_PlanA_DualCorpus_2StepMeanFlow_Report.md" target="_blank" rel="noopener">v5 白皮书</a>
         <a class="btn" href="https://innvation1.github.io/NeuroChimera-Stream/" target="_blank" rel="noopener">姊妹站：NeuroChimera-Stream</a>
         <a class="btn" href="https://github.com/INNVATION1/BCI-Research" target="_blank" rel="noopener">母仓：BCI-Research</a>
       </div>
     </header>
+
+    <section id="v5-ubm-ieeg-demo">
+      <h2>临床跨患者新主线（<code>v5 × Universal Brain Clinical iEEG</code>）：<code>0.0 ms</code> 因果学生反超 <code>500 ms</code> 脑基座教师</h2>
+      <div class="grid" style="margin-bottom: 1.15rem;">
+        <div class="card">
+          <div class="kpi">57.67% WER (-12 pp)</div>
+          <p><strong><code>Angrick 2025</code> ALS <code>128-ch</code> 慢性 ECoG</strong>：<code>50words</code> 因果蒸馏学生较从零训练直降 <strong>-12.00 pp WER / -10.97 pp PER</strong>，更反超 <code>UBM-Base-LoRA</code> 教师 <strong>-18.00 pp WER</strong></p>
+        </div>
+        <div class="card">
+          <div class="kpi">-16.69 pp @ 25% 数据</div>
+          <p><strong>极低数据量 &amp; <code>+17m</code> 跨年校准</strong>：仅 <code>375</code> 试次下 <code>PER</code> 由 <code>98.59%</code> 压至 <strong><code>81.90%</code></strong>；相隔 <code>+17</code> 个月微调 <code>&lt;0.25%</code> 参数（<code>11.7 s</code>）快速恢复</p>
+        </div>
+        <div class="card">
+          <div class="kpi">63.36% PER / 47.45%</div>
+          <p><strong><code>Bouchard 2013</code> <code>256-ch</code> vSMC 音节 ECoG</strong>：焦点覆盖受试者 <code>EC2</code> 蒸馏后 <code>PER -6.08 pp</code>、发声帧音素准确率跃升至 <strong><code>47.45%</code> (+5.74 pp)</strong>，能量相关性 <code>0.54 → 0.71</code></p>
+        </div>
+        <div class="card">
+          <div class="kpi">6.54–7.21 ms ONNX</div>
+          <p><strong>纯 <code>MIT</code> 协议隔离 · 零未来泄露</strong>：<code>Universal Brain (CC BY-NC)</code> 仅做离线教师；单核 CPU ONNX 因果学生步进 <code>~7 ms</code>，直连 100% 冻结 <code>v5 2-Step MeanFlow</code></p>
+        </div>
+      </div>
+
+      <div class="demo-banner">
+        <strong>🧭 为什么确立 <code>v5 + Universal Brain 临床 iEEG</code> 为新主线（兼对下方 <code>v6 / v7</code> 探索的诚实复盘）：</strong>
+        <code>v5</code> 的 <code>45D SAPPI → LibriTTS-R 100h (160 人 2-Step MeanFlow)</code> 声学下半身早已跨患者收敛；此前在单一 Utah 微电极患者 <code>T15</code> 的小样本上继续叠加局部补丁（<code>v6</code> 副语言残差使主干 <code>Whisper WER 9.98% → 17.04%</code>、无监督自愈宏平均仅 <code>-0.53 pp</code>；<code>v7</code> 开放 <code>125k</code> 词纯默想受限于生理信噪比 <code>WER 88.99%</code>）出现了显著边际收益递减。回归临床成百上千例主流 <strong><code>ECoG / 3D-sEEG</code></strong>，用 Meta 11.3 万小时脑基座为 <code>20 ms</code> 因果小模型注入抗过拟合空间先验（并在未见稀疏 <code>54</code> 导 <code>3D-sEEG sub-08</code> 上零样本打破 <code>100%</code> 空白坍缩），拿到了真正跨患者、跨模态的结构性突破。完整权重托管于 <a href="https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v5-Clinical-iEEG" target="_blank" rel="noopener"><code>TYTYZhu/NeuroFlow-Voice-v5-Clinical-iEEG</code></a>。
+      </div>
+
+      <div class="demo-list">
+        <article class="utt-card">
+          <div class="utt-header">
+            <h3 class="utt-gt"><span class="utt-id">ALS 128-ch ECoG · utt02</span>“glasses”（Johns Hopkins CortiCom 慢性硬膜下 ECoG → 100% 冻结 <code>v5</code> 女声 <code>#7059</code>）</h3>
+            <span class="utt-pill">UBM 蒸馏纠错：From-Scratch 误识 "closer" → UBM-Distilled 精准命中 "glasses"</span>
+          </div>
+          <div class="track-grid">
+            <div class="track-box female">
+              <div class="track-label"><span>UBM-Distilled Causal (0.0 ms) · S2</span><span class="track-dur">0.50 s · 2-Step</span></div>
+              <audio controls preload="metadata" src="assets/audio/v5_ubm/angrick_utt02_glasses_ubm_distilled_s2_F.m4a"></audio>
+              <p class="track-note">Whisper: "Glasses." (0% WER) · 单核 CPU ONNX 6.54 ms</p>
+            </div>
+            <div class="track-box male">
+              <div class="track-label"><span>From-Scratch Causal (无蒸馏基线) · S2</span><span class="track-dur">0.57 s · 2-Step</span></div>
+              <audio controls preload="metadata" src="assets/audio/v5_ubm/angrick_utt02_glasses_from_scratch_s2_F.m4a"></audio>
+              <p class="track-note">无 UBM 先验误识为 "closer" (Whisper: "Closer.")</p>
+            </div>
+            <div class="track-box s1">
+              <div class="track-label"><span>UBM-Distilled · Mode S1-Dense 零 LM</span><span class="track-dur">1.41 s · 帧同步</span></div>
+              <audio controls preload="metadata" src="assets/audio/v5_ubm/angrick_utt02_glasses_ubm_distilled_s1_F.m4a"></audio>
+              <p class="track-note">零词表、零语言模型 50 Hz 逐帧直驱冻结 v5 声码器</p>
+            </div>
+          </div>
+        </article>
+
+        <article class="utt-card">
+          <div class="utt-header">
+            <h3 class="utt-gt"><span class="utt-id">ALS 128-ch ECoG · utt00 &amp; utt05</span>“bad” / “going”（零重训直连冻结 <code>v5</code> <code>100h 2-Step MeanFlow</code>）</h3>
+            <span class="utt-pill">0.0 ms Lookahead · max_future_leak_abs == 0.0</span>
+          </div>
+          <div class="track-grid">
+            <div class="track-box female">
+              <div class="track-label"><span>utt00 “bad” · UBM-Distilled S2</span><span class="track-dur">0.52 s · 2-Step</span></div>
+              <audio controls preload="metadata" src="assets/audio/v5_ubm/angrick_utt00_bad_ubm_distilled_s2_F.m4a"></audio>
+              <p class="track-note">Decoded: "bad" · Whisper: "bad" (0% WER)</p>
+            </div>
+            <div class="track-box female">
+              <div class="track-label"><span>utt05 “going” · UBM-Distilled S2</span><span class="track-dur">0.50 s · 2-Step</span></div>
+              <audio controls preload="metadata" src="assets/audio/v5_ubm/angrick_utt05_going_ubm_distilled_s2_F.m4a"></audio>
+              <p class="track-note">Decoded: "going" (0% Text WER)</p>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
 
     <section id="v6-audio-demo">
       <h2>v6 实测展示：脑控副语言语调 × <code>41.4 ms</code> 零 LM <code>Mode S1.5</code> × 零提示句自愈 × <code>Always-On</code></h2>
@@ -919,7 +990,8 @@
           <tr><th>代际与阶段</th><th>语料与实验锚点</th><th>关键实测结果</th></tr>
         </thead>
         <tbody>
-          <tr><td><strong>v7 (<code>V7-M1..M4</code>)</strong> · 内部言语与隐私防火墙</td><td><em>Cell</em> 2025 四患者（<code>T12/T15/T16/T17 LIS</code>）+ 15 阵列 HCP</td><td><code>T15</code> 正交迁移 <strong>-10.24 pp PER</strong> · 精神密码 <strong>59.14% TPR / 6.49% FPR / 0.0 bit</strong> · <code>T17 LIS</code> <strong>52.10% / 32.77%</strong> · <code>i6v/55b</code> vs <code>M1</code> 分离</td></tr>
+          <tr><td><strong><code>v5 × Universal Brain</code></strong> · 临床 <code>iEEG</code> 新主线</td><td><code>Angrick 2025</code> <code>128-ch</code> ALS ECoG + <code>Dutch</code> 10 人 <code>3D-sEEG</code> + <code>Bouchard 2013</code> <code>256-ch</code> ECoG</td><td><code>50words</code> 因果蒸馏 <strong>57.67% WER / 66.28% PER</strong>（<strong>-12.00 / -10.97 pp</strong>，<code>25%</code> 数据 <strong>-16.69 pp PER</strong>）· <code>sub-08</code> 0-shot <strong>-5.06 pp</strong> · <code>EC2 256-ch</code> <strong>63.36% PER / 47.45% 帧音素</strong> · CPU ONNX <strong>6.54–7.21 ms</strong></td></tr>
+          <tr><td><strong>v7 (<code>V7-M1..M4</code> · 探索归档)</strong> · 内部言语与隐私锁</td><td><em>Cell</em> 2025 四患者（<code>T12/T15/T16/T17 LIS</code>）+ 15 阵列 HCP</td><td><code>T15</code> 正交迁移 <strong>-10.24 pp PER</strong> · 精神密码 <strong>59.14% TPR / 6.49% FPR / 0.0 bit</strong> · <code>T17 LIS</code> <strong>52.10% / 32.77%</strong> · <code>i6v/55b</code> vs <code>M1</code> 分离</td></tr>
           <tr><td><strong>v6 (<code>V6-M1..M5</code>)</strong> · 副语言 × <code>S1.5</code> × 零提示自愈</td><td><code>day482</code> 控制集 + <em>Nature 2025</em> <code>.h5</code> + 2025 5-Sess 连续流</td><td>疑问/陈述 <strong>81.25%</strong> · 零 LM <code>S1.5</code> <strong>41.4 ms / 46.54%</strong> · <code>2025.03.14</code> 无监督自愈 <strong>-10.04 pp</strong> · <code>Always-On</code> <strong>0.0 FWW/10m</strong></td></tr>
           <tr><td><strong>v5 A1/A2</strong> · 100h 声学底座</td><td><code>LibriTTS-R 100h</code> 160 说话人（<code>hidden=512</code>）48 句常长盲测</td><td><code>2-Step MeanFlow</code>：<code>Whisper 14.38%</code>（流式 <code>14.29%</code>）· <code>W2V 19.39%</code>（较 1-Step 降 9.89 pts）</td></tr>
           <tr><td><strong>v5 Anchor I</strong> · <code>prospective_day195</code></td><td>严格 <code>&lt;= 2024.02.15</code>（27 B2T + 37 B2V，0% 句重叠，<code>ns=0.15</code>）</td><td><code>Raw PER = 9.82%</code> · <code>day195</code> 25 句 <code>8.51%</code> · <code>S2 Text 6.03%</code> · 女声 <strong>Whisper 9.98%</strong> · <code>S1 33.95 ms / 50.32%</code></td></tr>
@@ -941,19 +1013,20 @@ cd NeuroFlow-Voice
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -e ".[dev]"
 
-# 1. 运行 v5 + v6 + v7 零数据严格因果、零泄露与精神密码门锁单测（无需 GPU）
-.venv/bin/pytest -v tests/test_f9_v5_plan_a.py tests/test_f10_v6_expressive_and_selfheal.py tests/test_f11_v7_inner_and_privacy_gate.py
+# 1. 运行 v5 + Clinical iEEG + v6/v7 零数据严格因果、零泄露与精神密码门锁单测（无需 GPU）
+.venv/bin/pytest -v tests/test_f9_v5_plan_a.py tests/test_f12_ubm_ieeg_bridge.py tests/test_f10_v6_expressive_and_selfheal.py tests/test_f11_v7_inner_and_privacy_gate.py
 
-# 2. 从 Hugging Face Hub 一键拉取 v5 100h 底座与前端权重
-.venv/bin/python scripts/download_v5_pretrained_weights.py --anchor prospective_day195
+# 2. 从 Hugging Face Hub 一键拉取 v5 100h 声学底座 + 临床 iEEG 因果蒸馏学生权重 (.pt + 单核 CPU .onnx)
+.venv/bin/python scripts/download_v5_pretrained_weights.py --anchor prior_only
+.venv/bin/python scripts/download_v5_ubm_ieeg_weights.py --suite all --include-reports
 
-# 3. 拉取 v6/v7 模块化权重、实测报告与 24 kHz 音频样本 (TYTYZhu/NeuroFlow-Voice-v6-v7)
+# 3. （可选）拉取 v6/v7 边界探索归档权重与音频样本 (TYTYZhu/NeuroFlow-Voice-v6-v7)
 .venv/bin/python -c "from huggingface_hub import snapshot_download; snapshot_download('TYTYZhu/NeuroFlow-Voice-v6-v7', local_dir='outputs/hf_v6_v7')"</pre>
     </section>
 
     <footer>
-      <span>NeuroFlow-Voice · Part of <a href="https://github.com/INNVATION1/BCI-Research" target="_blank" rel="noopener">BCI-Research</a> · Weights: <a href="https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v5" target="_blank" rel="noopener">v5</a> · <a href="https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v6-v7" target="_blank" rel="noopener">v6-v7</a></span>
-      <span>Code: MIT · Prior: LibriTTS-R (CC BY 4.0) · Neural: Dryad T15 (CC0) &amp; Cell 2025 Kunz et al. (CC0)</span>
+      <span>NeuroFlow-Voice · Part of <a href="https://github.com/INNVATION1/BCI-Research" target="_blank" rel="noopener">BCI-Research</a> · Weights: <a href="https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v5" target="_blank" rel="noopener">v5</a> · <a href="https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v5-Clinical-iEEG" target="_blank" rel="noopener">v5-Clinical-iEEG</a> · <a href="https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v6-v7" target="_blank" rel="noopener">v6-v7</a></span>
+      <span>Code &amp; Distilled Student: MIT · Prior: LibriTTS-R (CC BY 4.0) · Clinical iEEG: CortiCom OSF / DANDI / OpenNeuro</span>
     </footer>
   </main>
   <script>
