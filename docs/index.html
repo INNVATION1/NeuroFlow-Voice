@@ -362,13 +362,14 @@
         严格零未来前瞻实时脑机语音合成全栈基座：以 100% 冻结的 <strong><code>v5</code> 160 说话人 <code>100h 2-Step MeanFlow</code></strong>（<code>T15</code> 微电极 <code>9.98% Whisper WER / 33.6 ms S1</code>）为通用声学下半身，结合 Meta <strong><code>Universal Brain</code>（11.3 万小时多模态脑基座）离线微调与 <code>0.0 ms</code> 因果知识蒸馏</strong>，将实时真人语音合成拓展至主流临床 <strong><code>128-ch</code> ALS 慢性 <code>ECoG</code>、<code>10</code> 人 <code>3D-sEEG</code> 与 <code>256-ch</code> 高密度构音 <code>ECoG</code></strong>（同时完整保留 <code>v6 / v7</code> 单微电极边界探索归档）。
       </p>
       <div class="cta-row">
-        <a class="btn live" href="https://huggingface.co/spaces/TYTYZhu/NeuroFlow-Voice-v5-Demo" target="_blank" rel="noopener">🧠 在线实时推理 Space (WASM 48ms)</a>
+        <a class="btn live" href="https://huggingface.co/spaces/TYTYZhu/NeuroFlow-Voice-v5-Demo" target="_blank" rel="noopener">🧠 在线三模态实时推理 Space (Utah + 临床 ECoG WASM)</a>
         <a class="btn primary" href="#v5-ubm-ieeg-demo">🌐 临床 ECoG/sEEG 蒸馏新主线试听</a>
         <a class="btn primary" href="#v5-audio-demo">🔊 试听 v5 微电极主干 (9.98% WER)</a>
         <a class="btn" href="#v6-audio-demo">🗂️ v6/v7 边界探索归档</a>
         <a class="btn hf" href="https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v5-Clinical-iEEG" target="_blank" rel="noopener">🤗 HF 临床 iEEG 权重</a>
         <a class="btn hf" href="https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v5" target="_blank" rel="noopener">🤗 HF v5 底座权重</a>
         <a class="btn hf" href="https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v6-v7" target="_blank" rel="noopener">🤗 HF v6-v7 归档</a>
+        <a class="btn" href="https://github.com/INNVATION1/NeuroFlow-Voice/blob/main/10_V5_1_TimeDecoupled_MultiCohort_iEEG_Report.md" target="_blank" rel="noopener">10 v5.1 消融与15脑白皮书</a>
         <a class="btn" href="https://github.com/INNVATION1/NeuroFlow-Voice/blob/main/09_V5_UniversalBrain_Clinical_iEEG_Report.md" target="_blank" rel="noopener">09 临床 iEEG 白皮书</a>
         <a class="btn" href="https://github.com/INNVATION1/NeuroFlow-Voice/blob/main/05_V5_PlanA_DualCorpus_2StepMeanFlow_Report.md" target="_blank" rel="noopener">05 v5 主干白皮书</a>
         <a class="btn" href="https://github.com/INNVATION1/NeuroFlow-Voice" target="_blank" rel="noopener">GitHub 源码仓库</a>
@@ -446,6 +447,35 @@
             </div>
           </div>
         </article>
+      <article class="utt-card" id="v51-ablation-wasm" style="margin-top: 1.15rem; border-color: rgba(56, 189, 248, 0.38);">
+        <div class="utt-header">
+          <h3 class="utt-gt"><span class="utt-id">v5.1 · Stage M1–M3</span>可追溯消融（<code>A0→A3</code>）× <code>15</code> 脑 <code>3D-MNI</code> × <code>4/8/12 mm</code> 标度律 × <code>$0</code> 三模态浏览器 WASM Space</h3>
+          <span class="utt-pill">Q8 13.9 MB (3.61×) · 2.7–3.3 ms CPU P50 · 0.0 Future Leak</span>
+        </div>
+        <div class="grid" style="margin: 0.75rem 0 0.85rem;">
+          <div class="card">
+            <div class="kpi">66.22% PER (-10.86 pp)</div>
+            <p><strong>Stage M1 (<code>Angrick 50w</code> 严选 <code>val</code> 阶梯)</strong>：<code>A0 80.18% → A1 78.48% → A2 梅尔 Viterbi 69.97%</code>（<code>test PER 66.22% / WER 60.67%</code>）<code>→ A3 69.48% val</code> 胜出（<code>test PER 70.32%</code>）；诚实记录无录音 <code>Bouchard</code> <code>A1</code> 未胜 <code>val</code> 且 <code>C→V MAE 332–345 ms</code></p>
+          </div>
+          <div class="card">
+            <div class="kpi">-90.88 ms / -7.54 pp</div>
+            <p><strong>Stage M2A (<code>15</code> 脑 <code>3D-MNI</code>)</strong>：<code>12</code> 脑共享 <code>B1</code> 零样本迁移未见 <code>GP33</code>（<code>80.67% PER</code>，<code>10</code> 词 <code>C→V MAE -90.88 ms</code>）及 <code>sub-03</code>（<code>10</code> 词 <code>-7.54 pp PER / +9.42 pp AUROC</code>）；诚实报告多脑异构教师 <code>B2</code> 软靶标冲突退化</p>
+          </div>
+          <div class="card">
+            <div class="kpi">+35.59 pp @ 12 mm</div>
+            <p><strong>Stage M2B (物理间距标度律)</strong>：<code>Angrick</code> 三档间距全正补偿，<code>12 mm</code> <code>18</code> 导 <code>UBM</code>（<code>83.77% PER</code>）反超 <code>128</code> 导 <code>4 mm</code> 从零训练 <code>7.48 pp</code>；<code>EC2</code> <code>4/8 mm</code> 正收益（<code>+13.1/+18.9 pp</code>），<code>12 mm</code> 回落 <code>-14.42 pp</code></p>
+          </div>
+          <div class="card">
+            <div class="kpi">13.9 MB · 2.7 ms</div>
+            <p><strong>Stage M3 (<code>INT8 Q8</code> &amp; 三模态 WASM)</strong>：<code>4/4</code> 零泄露与 <code>≤0.34 pp WER</code> 等价，<code>3/4</code> 贪心 <code>PER ≤0.50 pp</code>（诚实标注 <code>GP31</code> 空白阈值敏感）；浏览器内 <code>50 FPS 3D MNI</code> 热图 + <code>From-Scratch vs UBM</code> 实时切换</p>
+          </div>
+        </div>
+        <div class="cta-row" style="margin-top: 0.4rem;">
+          <a class="btn live" href="https://huggingface.co/spaces/TYTYZhu/NeuroFlow-Voice-v5-Demo" target="_blank" rel="noopener">🧠 立即体验三模态 3D MNI 浏览器 WASM Space</a>
+          <a class="btn primary" href="https://github.com/INNVATION1/NeuroFlow-Voice/blob/main/10_V5_1_TimeDecoupled_MultiCohort_iEEG_Report.md" target="_blank" rel="noopener">📄 阅读 10 v5.1 完整消融与多中心白皮书</a>
+          <a class="btn hf" href="https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v5-Clinical-iEEG" target="_blank" rel="noopener">🤗 获取 Q8 权重与 onnx_web 资产</a>
+        </div>
+      </article>
       </div>
     </section>
 

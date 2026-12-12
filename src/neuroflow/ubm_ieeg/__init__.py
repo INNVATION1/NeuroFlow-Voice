@@ -1,4 +1,4 @@
-"""`NeuroFlow-Voice v5 × Meta Universal Brain` Clinical `iEEG` (`ECoG` & `3D-sEEG`) Bridge."""
+"""`NeuroFlow-Voice v5.1 × Meta Universal Brain` Clinical `iEEG` (`ECoG` & `3D-sEEG`) Bridge."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from neuroflow.ubm_ieeg.causal_distill_student import (
     compute_causal_distillation_loss,
 )
 from neuroflow.ubm_ieeg.datasets_ieeg import (
+    ALL_BOUCHARD_IDS,
     ALL_DUTCH_IDS,
     DUTCH_HELDOUT_IDS,
     UBM_IEEG_FS_HZ,
@@ -20,11 +21,18 @@ from neuroflow.ubm_ieeg.datasets_ieeg import (
     IEEGSpeechTrial,
     TrainRobustScaler,
     build_or_load_angrick2025_suites,
+    build_or_load_angrick2025_syllables_suite,
     build_or_load_bouchard2013_suites,
     build_or_load_dutch10_v5_suites,
     causal_preprocess_ubm_500hz_unscaled,
     download_angrick2025_osf,
     english_text_to_b2t_phonemes,
+    subsample_ieeg_suite_spatial_pitch,
+)
+from neuroflow.ubm_ieeg.mel_forced_align import (
+    align_trial_mel_phonemes_viterbi,
+    quantize_student_onnx_int8,
+    refine_train_suite_with_mel_viterbi,
 )
 from neuroflow.ubm_ieeg.pipeline_runner import (
     UBMPipelineSchedule,
@@ -43,8 +51,18 @@ from neuroflow.ubm_ieeg.ubm_bridge_models import (
     inject_ubm_lora,
     logits_and_prosody_to_sappi_50hz,
 )
+from neuroflow.ubm_ieeg.v51_ablation_runner import (
+    V51SprintSchedule,
+    ensure_ubm_teacher_targets,
+    run_stage_m1_ablation,
+    run_stage_m2_multicohort,
+    run_stage_m2_spatial_law,
+    run_stage_m3_q8_audit,
+    run_v51_sprint_pipeline,
+)
 
 __all__ = [
+    "ALL_BOUCHARD_IDS",
     "ALL_DUTCH_IDS",
     "DUTCH_HELDOUT_IDS",
     "UBM_IEEG_FS_HZ",
@@ -62,9 +80,12 @@ __all__ = [
     "UBMBridgeOutput",
     "UBMPipelineSchedule",
     "UBMSpatialTemporalBridge",
+    "V51SprintSchedule",
     "ZeroInitLoRALinear",
+    "align_trial_mel_phonemes_viterbi",
     "benchmark_causal_student_cpu_onnx_closed_loop",
     "build_or_load_angrick2025_suites",
+    "build_or_load_angrick2025_syllables_suite",
     "build_or_load_bouchard2013_suites",
     "build_or_load_dutch10_v5_suites",
     "build_vocab_pronunciations",
@@ -72,10 +93,19 @@ __all__ = [
     "compute_causal_distillation_loss",
     "download_angrick2025_osf",
     "english_text_to_b2t_phonemes",
+    "ensure_ubm_teacher_targets",
     "inject_ubm_lora",
     "load_frozen_v5_voice_stack",
     "logits_and_prosody_to_sappi_50hz",
+    "quantize_student_onnx_int8",
+    "refine_train_suite_with_mel_viterbi",
     "run_phase1_and_phase2_pipeline",
+    "run_stage_m1_ablation",
+    "run_stage_m2_multicohort",
+    "run_stage_m2_spatial_law",
+    "run_stage_m3_q8_audit",
+    "run_v51_sprint_pipeline",
+    "subsample_ieeg_suite_spatial_pitch",
     "synthesize_and_score_predictions",
     "train_causal_student_on_suite",
 ]

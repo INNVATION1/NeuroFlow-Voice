@@ -1,0 +1,785 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NeuroFlow-Voice (v5 · v5.1 Clinical iEEG · v6–v7) — Live WASM Brain-to-Voice</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"></script>
+</head>
+<body>
+  <div class="container">
+    <!-- Hero -->
+    <header class="hero">
+      <div class="hero-top">
+        <div>
+          <div class="brand-row">
+            <h1>NeuroFlow-Voice</h1>
+            <span class="badge live">Live 3-Modality WASM SIMD (v5.1) · $0 Server</span>
+            <span class="badge cyan">Universal Brain Distilled iEEG · v6/v7</span>
+          </div>
+          <p class="hero-sub">
+            Zero-cost client-side neural speech inference running quantized <strong>Q8 ONNX</strong> models directly in your browser:
+            switch live across <strong><code>T15</code> 256-ch Utah Microelectrodes</strong> (<code>9.98% WER</code>),
+            <strong>CortiCom <code>128-ch</code> ALS ECoG</strong>, and <strong>UCSF Bouchard <code>256-ch</code> High-Density vSMC ECoG</strong>
+            (<code>0.0 ms</code> causal students distilled from Meta <code>Universal Brain</code>), inspect the synchronized
+            <strong>50 FPS 3D MNI Cortical Heatmap</strong> &amp; <code>A0→A3</code> ablation audit, or synthesize any text across <strong>160 LibriTTS-R speakers</strong>.
+          </p>
+        </div>
+        <div class="hero-links">
+          <a class="link-pill" href="https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v5-Clinical-iEEG" target="_blank" rel="noopener">🤗 Clinical iEEG Weights</a>
+          <a class="link-pill" href="https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v5" target="_blank" rel="noopener">🤗 v5 100h Weights</a>
+          <a class="link-pill" href="https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v6-v7" target="_blank" rel="noopener">🤗 v6-v7 Weights</a>
+          <a class="link-pill" href="https://github.com/INNVATION1/NeuroFlow-Voice" target="_blank" rel="noopener">🐙 GitHub Repo</a>
+          <a class="link-pill" href="https://innvation1.github.io/NeuroFlow-Voice/#v5-ubm-ieeg-demo" target="_blank" rel="noopener">🎧 Audio Showcase</a>
+        </div>
+      </div>
+
+      <div class="kpi-strip">
+        <div class="kpi">
+          <div class="kpi-val cyan">3 Cortical Modalities</div>
+          <div class="kpi-label">Utah 256-ch Spikes · ALS 128-ch ECoG · vSMC 256-ch 4mm ECoG</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-val emerald">9.98% / -12.0 pp</div>
+          <div class="kpi-label">T15 Whisper WER (9.98%) · Clinical ECoG UBM-KD Gain (-12.0 pp WER)</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-val">14.5 MB · 0.0 ms</div>
+          <div class="kpi-label">Q8 Causal iEEG Student (3.6× smaller · 0.000000 Future Leak)</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-val amber">50 FPS 3D MNI</div>
+          <div class="kpi-label">Synchronized 20 ms High-Gamma Topography &amp; C→V Boundary Cursor</div>
+        </div>
+      </div>
+    </header>
+
+    <div id="global-error" class="error-banner"></div>
+
+    <!-- Tabs -->
+    <nav class="tabs" role="tablist">
+      <button class="tab-btn active" data-tab="tab-b2v" role="tab">
+        🧠 Live 3-Modality Brain-to-Voice (Utah + Clinical ECoG)
+      </button>
+      <button class="tab-btn" data-tab="tab-studio" role="tab">
+        🎙️ Live 160-Speaker MeanFlow Studio (Any Text)
+      </button>
+      <button class="tab-btn" data-tab="tab-bench" role="tab">
+        📊 Verified Benchmarks &amp; Audio (v5 · Clinical iEEG · v6 · v7)
+      </button>
+    </nav>
+
+    <!-- TAB 1: Live 3-Modality Brain-to-Voice -->
+    <section id="tab-b2v" class="tab-panel active">
+      <!-- 3-Modality Live Cortical Switcher + Ablation Audit Drawer Button -->
+      <div class="modality-bar">
+        <div class="modality-grid" id="b2v-modality-switcher">
+          <button type="button" class="mod-btn active" data-mod="t15_utah">
+            <div class="mod-top">
+              <span>⚡ Utah Microelectrode (T15)</span>
+              <span class="badge emerald">9.98% WER</span>
+            </div>
+            <div class="mod-sub">256-ch Spikes + SBP · 4 Arrays · Stage 3B Q8</div>
+          </button>
+          <button type="button" class="mod-btn" data-mod="angrick_50words">
+            <div class="mod-top">
+              <span>🏥 Clinical ALS ECoG (CortiCom)</span>
+              <span class="badge cyan">UBM v5.1</span>
+            </div>
+            <div class="mod-sub">128-ch 4mm (2×8×8) · 50-Word Communication</div>
+          </button>
+          <button type="button" class="mod-btn" data-mod="bouchard_EC2">
+            <div class="mod-top">
+              <span>🧬 High-Density vSMC ECoG</span>
+              <span class="badge cyan">UBM v5.1</span>
+            </div>
+            <div class="mod-sub">UCSF Bouchard EC2 256-ch 4mm · CV Syllables</div>
+          </button>
+        </div>
+
+        <button type="button" id="audit-drawer-btn" class="audit-trigger-btn">
+          <span>🔬 v5.1 Ablation &amp; Scaling Audit ▾</span>
+          <span class="sub" id="audit-manifest-pill">A0→A3 · 4/8/12mm · 15-Brain · Q8</span>
+        </button>
+      </div>
+
+      <!-- Collapsible Traceable Iteration & Ablation Audit Drawer -->
+      <div id="v51-audit-drawer" class="audit-drawer">
+        <div class="audit-head">
+          <div>
+            <strong style="color:#f8fafc; font-size:0.94rem;">
+              Traceable Scientific Iteration &amp; Cumulative Ablation Audit (`v5.1 × Universal Brain`)
+            </strong>
+            <div id="audit-note" class="hint" style="margin-top:2px;"></div>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span id="audit-source-badge" class="badge amber">Checking HF onnx_web...</span>
+            <button type="button" id="audit-close-btn" class="mini-btn">✕ Close</button>
+          </div>
+        </div>
+
+        <div class="audit-tabs" id="audit-tabs">
+          <button type="button" class="audit-tab active" data-apane="apane-m1">
+            Stage M1: A0 → A1 → A2 → A3 Cumulative KD
+          </button>
+          <button type="button" class="audit-tab" data-apane="apane-spatial">
+            Stage M2B: 4mm / 8mm / 12mm Electrode Pitch Law
+          </button>
+          <button type="button" class="audit-tab" data-apane="apane-m2a">
+            Stage M2A: 15-Brain 3D-MNI Cross-Subject (B0→B2)
+          </button>
+          <button type="button" class="audit-tab" data-apane="apane-q8">
+            Stage M3: FP32 → INT8 Q8 WASM Parity
+          </button>
+        </div>
+
+        <div id="apane-m1" class="audit-pane active">
+          <table>
+            <thead>
+              <tr>
+                <th>Clinical Suite</th>
+                <th>Ablation Rung (Val-Gated · 0.0 Test Peeking)</th>
+                <th>Val Selection</th>
+                <th>Test Raw PER ↓</th>
+                <th>Text WER / Acc</th>
+                <th>C→V MAE ↓</th>
+                <th>Δ vs Prev Rung</th>
+                <th>Audit Decision</th>
+              </tr>
+            </thead>
+            <tbody id="audit-tbody-m1"></tbody>
+          </table>
+        </div>
+
+        <div id="apane-spatial" class="audit-pane">
+          <table>
+            <thead>
+              <tr>
+                <th>Cohort &amp; Cortical Grid</th>
+                <th>Physical Pitch (Subsampling)</th>
+                <th>From-Scratch Causal</th>
+                <th>UBM-Distilled v5.1</th>
+                <th>UBM Spatial Compensation Gain</th>
+                <th>C→V / Low-Data Note</th>
+              </tr>
+            </thead>
+            <tbody id="audit-tbody-spatial"></tbody>
+          </table>
+        </div>
+
+        <div id="apane-m2a" class="audit-pane">
+          <table>
+            <thead>
+              <tr>
+                <th>Unseen Held-Out Human Brain</th>
+                <th>Calibration Budget</th>
+                <th>B0 / Scratch Baseline</th>
+                <th>B2: 12-Brain + UBM v5.1</th>
+                <th>Cross-Brain Transfer Gain</th>
+              </tr>
+            </thead>
+            <tbody id="audit-tbody-m2a"></tbody>
+          </table>
+        </div>
+
+        <div id="apane-q8" class="audit-pane">
+          <table>
+            <thead>
+              <tr>
+                <th>Exported Stateful ONNX Graph</th>
+                <th>FP32 Size</th>
+                <th>WASM Q8 Size</th>
+                <th>Single-Core Step P50</th>
+                <th>+50.0 Future Leak</th>
+                <th>Test Parity Δ</th>
+              </tr>
+            </thead>
+            <tbody id="audit-tbody-q8"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="workbench">
+        <div class="card">
+          <h2 class="card-title">
+            <span id="b2v-card-heading">1. Unseen T15 Intracortical Trials</span>
+            <span class="badge" id="b2v-ch-badge">256-ch · 100 Hz</span>
+          </h2>
+
+          <!-- Clinical ECoG only: From-Scratch vs. UBM-Distilled v5.1 Toggle -->
+          <div class="field" id="b2v-clinical-controls" style="display:none;">
+            <label>
+              <span>Student Regime (Live AB Comparison)</span>
+              <span class="val" id="b2v-variant-hint">0.0 ms Lookahead</span>
+            </label>
+            <div class="seg" id="b2v-variant-seg" style="margin-bottom:10px;">
+              <button type="button" data-variant="distilled" class="active">
+                ✨ UBM-Distilled v5.1
+              </button>
+              <button type="button" data-variant="scratch">
+                📉 From-Scratch Causal
+              </button>
+            </div>
+
+            <label>
+              <span>Voice Synthesis Bridge</span>
+              <span class="val">Shared v5 100h Prior</span>
+            </label>
+            <div class="seg" id="b2v-bridge-seg">
+              <button type="button" data-bridge="s2" class="active">
+                Mode S2 (Lexicon + Prosody)
+              </button>
+              <button type="button" data-bridge="s1">
+                Mode S1-Dense (20ms Zero-LM)
+              </button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label id="b2v-trial-label">Select real held-out test trial (Dryad CC0)</label>
+            <div id="b2v-trial-list" class="trial-list">
+              <div class="hint">Loading trial manifest from Hugging Face Hub...</div>
+            </div>
+          </div>
+
+          <div class="field">
+            <label>Target Voice (160 Real LibriTTS-R Speakers)</label>
+            <div class="chip-row" id="b2v-spk-presets"></div>
+            <select id="b2v-speaker"></select>
+          </div>
+
+          <div class="field">
+            <label>MeanFlow Solver Steps</label>
+            <div class="seg" id="b2v-steps-seg">
+              <button type="button" data-steps="2" class="active">2-Step (NFE=2 · Clarity)</button>
+              <button type="button" data-steps="1">1-Step (NFE=1 · Fastest)</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label>
+              <span>Prior Noise Scale (Timbre Naturalness)</span>
+              <span class="val" id="b2v-ns-val">0.15</span>
+            </label>
+            <input id="b2v-ns" type="range" min="0.15" max="0.35" step="0.01" value="0.15" />
+            <div class="hint">Locked ≥ 0.15 to preserve natural human vocal richness (no robotic smoothing).</div>
+          </div>
+
+          <div class="toggle-row">
+            <div class="t-meta">
+              <strong>DysarthricRefractoryPacer (0.0 ms lookahead)</strong>
+              <span>Caps stuck ~30 WPM ALS phoneme holds; toggle OFF to compare raw pacing</span>
+            </div>
+            <input id="b2v-pacer" type="checkbox" checked />
+          </div>
+
+          <div class="toggle-row">
+            <div class="t-meta">
+              <strong>Frame-by-Frame Streaming Vocos OLA</strong>
+              <span>Measures live 20 ms Vocos step latency (uncheck for faster utterance Vocos)</span>
+            </div>
+            <input id="b2v-stream-vocos" type="checkbox" checked />
+          </div>
+
+          <div class="action-row">
+            <button id="b2v-run" class="btn-primary">▶ Decode Brain Activity → Live Speech</button>
+            <button id="b2v-stop" class="btn-stop" disabled>■ Stop</button>
+          </div>
+
+          <div class="progress-box">
+            <div class="progress-head">
+              <span id="b2v-status">Idle · First run caches Q8 ONNX graphs in browser</span>
+              <span id="b2v-pct">0%</span>
+            </div>
+            <div class="progress-track">
+              <div id="b2v-bar" class="progress-fill"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="output-stack">
+          <div class="card">
+            <h2 class="card-title">
+              <span>Live Neural Decoding, 50 FPS 3D MNI Cortex &amp; Telemetry</span>
+              <span class="badge cyan" id="b2v-mode-pill">Mode S1-Dense · Zero-LM</span>
+            </h2>
+
+            <!-- Interactive 50 FPS 3D MNI Cortical Electrode Heatmap Canvas -->
+            <div class="cortical-wrap">
+              <div class="c-head" style="display:flex; justify-content:space-between; align-items:center; font-size:0.75rem; color:#94a3b8; margin-bottom:6px; flex-wrap:wrap; gap:6px;">
+                <div>
+                  <strong style="color:#f8fafc;">50 FPS 3D MNI Cortical Electrode Heatmap</strong>
+                  <span id="cortical-sub-pill" style="margin-left:6px; font-family:var(--mono); color:var(--cyan);">
+                    Left Hemisphere vSMC · 256 Utah Contacts
+                  </span>
+                </div>
+                <div style="display:flex; align-items:center; gap:8px;">
+                  <span id="cortical-cv-badge" style="font-family:var(--mono); font-size:0.72rem; color:var(--emerald);"></span>
+                  <button type="button" id="cortical-reset-btn" class="mini-btn">↺ Reset Lateral View</button>
+                </div>
+              </div>
+              <canvas id="b2v-cortical-3d" width="840" height="235"></canvas>
+              <div id="b2v-cortical-tooltip" class="cortical-tooltip"></div>
+            </div>
+
+            <div class="phoneme-box" style="margin-bottom: 12px;">
+              <div class="p-row">
+                <span class="p-tag">GROUND TRUTH</span>
+                <span id="b2v-gt-text" style="color:#f8fafc; font-weight:600;">—</span>
+              </div>
+              <div class="p-row" id="b2v-decoded-word-row" style="display:none;">
+                <span class="p-tag">DECODED OUT</span>
+                <span id="b2v-decoded-word" style="color:#38bdf8; font-weight:700; font-family:var(--mono);">—</span>
+              </div>
+              <div class="p-row">
+                <span class="p-tag">LIVE CTC PHN</span>
+                <span id="b2v-ctc-stream" class="phoneme-stream">Click "Decode Brain Activity" to stream neural phonemes...</span>
+              </div>
+            </div>
+
+            <div class="metric-grid" style="margin-bottom: 12px;">
+              <div class="metric-tile">
+                <div class="m-lbl">Frontend P50</div>
+                <div class="m-val" id="b2v-m-fe">—</div>
+                <div class="m-sub" id="b2v-m-fe99">P99: —</div>
+              </div>
+              <div class="metric-tile">
+                <div class="m-lbl">MeanFlow P50</div>
+                <div class="m-val" id="b2v-m-mf">—</div>
+                <div class="m-sub" id="b2v-m-mf99">P99: —</div>
+              </div>
+              <div class="metric-tile">
+                <div class="m-lbl">Vocos P50</div>
+                <div class="m-val" id="b2v-m-voc">—</div>
+                <div class="m-sub" id="b2v-m-voc99">P99: —</div>
+              </div>
+              <div class="metric-tile">
+                <div class="m-lbl">Step P50 / P99</div>
+                <div class="m-val" id="b2v-m-step">—</div>
+                <div class="m-sub" id="b2v-m-e2e">E2E: —</div>
+              </div>
+              <div class="metric-tile">
+                <div class="m-lbl">WASM RTF</div>
+                <div class="m-val" id="b2v-m-rtf">—</div>
+                <div class="m-sub" id="b2v-m-dur">Audio: —</div>
+              </div>
+            </div>
+
+            <div class="audio-box" style="margin-bottom: 12px;">
+              <audio id="b2v-audio" controls></audio>
+              <a id="b2v-download" class="dl-btn disabled" download="neuroflow_v51_b2v.wav">⬇ Save 24kHz WAV</a>
+            </div>
+
+            <div class="canvas-grid">
+              <div class="canvas-card">
+                <div class="c-head">
+                  <strong>Live 24 kHz Log-Mel Spectrogram</strong>
+                  <span>0 – 12 kHz · 50 Hz</span>
+                </div>
+                <canvas id="b2v-spec" width="440" height="170"></canvas>
+              </div>
+              <div class="canvas-card">
+                <div class="c-head">
+                  <strong>Live Per-Frame Latency (ms)</strong>
+                  <span>Single-Thread WASM SIMD</span>
+                </div>
+                <canvas id="b2v-lat" width="440" height="170"></canvas>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: Live 160-Speaker Studio -->
+    <section id="tab-studio" class="tab-panel">
+      <div class="workbench">
+        <div class="card">
+          <h2 class="card-title">
+            <span>1. Custom English Prompt &amp; Voice</span>
+            <span class="badge">Prosody + MeanFlow</span>
+          </h2>
+
+          <div class="field">
+            <label>Quick clinical &amp; studio presets</label>
+            <div class="chip-row" id="studio-text-presets">
+              <button type="button" class="chip" data-txt="My nurse is not good.">My nurse is not good.</button>
+              <button type="button" class="chip" data-txt="Tell my family I am not comfortable.">Tell my family…</button>
+              <button type="button" class="chip" data-txt="Hello, this voice is synthesized live in your browser with two step MeanFlow.">Live Browser Demo</button>
+              <button type="button" class="chip" data-txt="Can you please bring some water and adjust my pillow?">Clinical Care Request</button>
+            </div>
+            <textarea id="studio-text">My nurse is not good. Tell my family I am not comfortable.</textarea>
+          </div>
+
+          <div class="field">
+            <label>Target Voice (160 Real LibriTTS-R Speakers)</label>
+            <div class="chip-row" id="studio-spk-presets"></div>
+            <select id="studio-speaker"></select>
+          </div>
+
+          <div class="field">
+            <label>MeanFlow Solver Steps</label>
+            <div class="seg" id="studio-steps-seg">
+              <button type="button" data-steps="2" class="active">2-Step (NFE=2 · Clarity)</button>
+              <button type="button" data-steps="1">1-Step (NFE=1 · Fastest)</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label>
+              <span>Prior Noise Scale (≥ 0.15)</span>
+              <span class="val" id="studio-ns-val">0.15</span>
+            </label>
+            <input id="studio-ns" type="range" min="0.15" max="0.35" step="0.01" value="0.15" />
+          </div>
+
+          <div class="field">
+            <label>
+              <span>Speaking Pace Scale</span>
+              <span class="val" id="studio-pace-val">1.00×</span>
+            </label>
+            <input id="studio-pace" type="range" min="0.80" max="1.25" step="0.05" value="1.00" />
+          </div>
+
+          <div class="toggle-row">
+            <div class="t-meta">
+              <strong>Frame-by-Frame Streaming Vocos OLA</strong>
+              <span>Streams 20 ms Vocos synthesis step-by-step (uncheck for faster long text)</span>
+            </div>
+            <input id="studio-stream-vocos" type="checkbox" checked />
+          </div>
+
+          <div class="action-row">
+            <button id="studio-run" class="btn-primary">▶ Synthesize Live in Browser</button>
+            <button id="studio-stop" class="btn-stop" disabled>■ Stop</button>
+          </div>
+
+          <div class="progress-box">
+            <div class="progress-head">
+              <span id="studio-status">Idle · First run caches ~75 MB Q8 ONNX in browser</span>
+              <span id="studio-pct">0%</span>
+            </div>
+            <div class="progress-track">
+              <div id="studio-bar" class="progress-fill"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="output-stack">
+          <div class="card">
+            <h2 class="card-title">
+              <span>Live Studio Acoustic Prior Synthesis</span>
+              <span class="badge cyan">45D SAPPI → 2-Step MeanFlow</span>
+            </h2>
+
+            <div class="phoneme-box" style="margin-bottom: 12px;">
+              <div class="p-row">
+                <span class="p-tag">ARPABET G2P</span>
+                <span id="studio-phn-out" class="phoneme-stream">Phonetic sequence will appear here...</span>
+              </div>
+            </div>
+
+            <div class="metric-grid" style="margin-bottom: 12px;">
+              <div class="metric-tile">
+                <div class="m-lbl">Prosody Net</div>
+                <div class="m-val" id="studio-m-pros">—</div>
+                <div class="m-sub">Dur + F0/En</div>
+              </div>
+              <div class="metric-tile">
+                <div class="m-lbl">MeanFlow P50</div>
+                <div class="m-val" id="studio-m-mf">—</div>
+                <div class="m-sub" id="studio-m-mf99">P99: —</div>
+              </div>
+              <div class="metric-tile">
+                <div class="m-lbl">Vocos P50</div>
+                <div class="m-val" id="studio-m-voc">—</div>
+                <div class="m-sub" id="studio-m-voc99">P99: —</div>
+              </div>
+              <div class="metric-tile">
+                <div class="m-lbl">Step P50 / P99</div>
+                <div class="m-val" id="studio-m-step">—</div>
+                <div class="m-sub" id="studio-m-frames">Frames: —</div>
+              </div>
+              <div class="metric-tile">
+                <div class="m-lbl">WASM RTF</div>
+                <div class="m-val" id="studio-m-rtf">—</div>
+                <div class="m-sub" id="studio-m-dur">Audio: —</div>
+              </div>
+            </div>
+
+            <div class="audio-box" style="margin-bottom: 12px;">
+              <audio id="studio-audio" controls></audio>
+              <a id="studio-download" class="dl-btn disabled" download="neuroflow_v5_studio.wav">⬇ Save 24kHz WAV</a>
+            </div>
+
+            <div class="canvas-grid">
+              <div class="canvas-card">
+                <div class="c-head">
+                  <strong>Live 24 kHz Log-Mel Spectrogram</strong>
+                  <span>0 – 12 kHz · 50 Hz</span>
+                </div>
+                <canvas id="studio-spec" width="440" height="170"></canvas>
+              </div>
+              <div class="canvas-card">
+                <div class="c-head">
+                  <strong>Live Per-Frame Latency (ms)</strong>
+                  <span>Single-Thread WASM SIMD</span>
+                </div>
+                <canvas id="studio-lat" width="440" height="170"></canvas>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: Verified Benchmarks (v5, v5.1 Clinical iEEG, v6 & v7) -->
+    <section id="tab-bench" class="tab-panel">
+      <div class="bench-grid">
+        <div class="card">
+          <h2 class="card-title">
+            <span>v5 × Universal Brain Clinical iEEG (0.0 ms Causal KD)</span>
+            <span class="badge emerald">ALS ECoG · vSMC · 3D-sEEG</span>
+          </h2>
+          <table>
+            <thead>
+              <tr>
+                <th>Clinical Cohort</th>
+                <th>From-Scratch</th>
+                <th>UBM-Distilled</th>
+                <th>Net Gain / CPU</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>CortiCom ALS</strong> · 128-ch 50-Word</td>
+                <td class="num">69.67% WER</td>
+                <td class="hi">57.67% WER</td>
+                <td class="hi">-12.00 pp · 6.5 ms</td>
+              </tr>
+              <tr>
+                <td><strong>CortiCom ALS</strong> · 25% Low-Data PER</td>
+                <td class="num">98.59% PER</td>
+                <td class="hi">81.90% PER</td>
+                <td class="hi">-16.69 pp PER</td>
+              </tr>
+              <tr>
+                <td><strong>CortiCom ALS</strong> · +17m Drift (25w)</td>
+                <td class="num">0-Shot 96.9%</td>
+                <td class="hi">79.59% WER</td>
+                <td class="num">11.6 s · 0.25% params</td>
+              </tr>
+              <tr>
+                <td><strong>Bouchard EC2</strong> · 256-ch 4mm CV</td>
+                <td class="num">69.44% PER</td>
+                <td class="hi">63.36% PER</td>
+                <td class="hi">47.45% Frame Acc</td>
+              </tr>
+              <tr>
+                <td><strong>Dutch sub-08</strong> · Unseen 54-ch sEEG</td>
+                <td class="num">100.00% PER</td>
+                <td class="hi">94.94% (0-Shot)</td>
+                <td class="hi">-5.06 pp · 9.3 s</td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="note-box">
+            <strong>Strict License &amp; Lookahead Isolation:</strong> Meta <code>Universal Brain</code> (<code>CC BY-NC 4.0</code>, <code>≥ 500 ms</code> chunks) runs strictly offline on <code>train</code> ONLY; pure-MIT <code>CausalDistilledIEEGStudent</code> Q8 ONNX (<code>14.5 MB</code>) runs at <code>0.0 ms</code> lookahead.
+            <a href="https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v5-Clinical-iEEG" target="_blank" rel="noopener"><code>TYTYZhu/NeuroFlow-Voice-v5-Clinical-iEEG</code></a>.
+          </div>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">
+            <span>v5 Verified Dual-ASR Benchmarks (noise_scale = 0.15)</span>
+            <span class="badge emerald">Unseen T15 Test Pool</span>
+          </h2>
+          <table>
+            <thead>
+              <tr>
+                <th>Configuration</th>
+                <th>Whisper WER</th>
+                <th>W2V2 / Text</th>
+                <th>MCD / PER</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>v5 Anchor I</strong> · Mode S2 2-Step Female #7059</td>
+                <td class="hi">9.98% (5/5 0%)</td>
+                <td class="num">W2V 40.82%</td>
+                <td class="num">Text 6.03%</td>
+              </tr>
+              <tr>
+                <td><strong>v5 Anchor I</strong> · Mode S2 2-Step Male #8297</td>
+                <td class="hi">15.40%</td>
+                <td class="num">1-Step 16.88%</td>
+                <td class="num">PER 9.82%</td>
+              </tr>
+              <tr>
+                <td><strong>v5 Anchor I</strong> · Mode S1-Dense (Zero-LM, 33.95 ms)</td>
+                <td class="num">50.32%</td>
+                <td class="num">0.0 ms LM</td>
+                <td class="hi">MCD 2.91 dB</td>
+              </tr>
+              <tr>
+                <td><strong>v5 Anchor II</strong> (+11 mo 2025) · Mode S2 Female #7059</td>
+                <td class="hi">12.80%</td>
+                <td class="num">W2V 38.81%</td>
+                <td class="num">Text 6.54%</td>
+              </tr>
+              <tr>
+                <td><strong>v5 Anchor II</strong> (+11 mo 2025) · Mode S1-Dense (33.62 ms)</td>
+                <td class="hi">40.68%</td>
+                <td class="num">0-Shot -17.5 pts</td>
+                <td class="hi">MCD 2.87 dB</td>
+              </tr>
+              <tr>
+                <td><em>v4 Baseline</em> · Mode S1-Dense (no refractory pacer)</td>
+                <td class="num">&gt; 130%</td>
+                <td class="num">Text 8.18%</td>
+                <td class="num">PER 14.27%</td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="note-box">
+            <strong>Prospective Causality &amp; Zero Leakage:</strong> Anchor I strictly excludes all B2T25 sessions after <code>2024.02.15</code> and deduplicates all test prompt texts; Anchor II evaluates chronic neural drift through <code>2025.01.10</code>.
+          </div>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">
+            <span>Latency Architecture &amp; Q8 Web Audit</span>
+            <span class="badge cyan">Strict 0.0 Lookahead</span>
+          </h2>
+          <table>
+            <thead>
+              <tr>
+                <th>Runtime Target</th>
+                <th>Step Compute (P50)</th>
+                <th>Algo Hop</th>
+                <th>Total E2E</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Native CPU ONNX (v5 Mode S1-Dense, 1-Step)</strong></td>
+                <td class="hi">13.62–13.95 ms</td>
+                <td class="num">20.00 ms</td>
+                <td class="hi">33.62–33.95 ms</td>
+              </tr>
+              <tr>
+                <td><strong>Native CPU ONNX (Clinical iEEG Student + 1-Step)</strong></td>
+                <td class="hi">6.54 + 7.1 ms</td>
+                <td class="num">20.00 ms</td>
+                <td class="hi">~33.6–34.2 ms</td>
+              </tr>
+              <tr>
+                <td><strong>Browser WASM SIMD (Mode S1-Dense, 1-Step)</strong></td>
+                <td class="hi">17.3 ms (1.0+7.6+8.6)</td>
+                <td class="num">30.67 ms</td>
+                <td class="hi">48.0 ms</td>
+              </tr>
+              <tr>
+                <td><strong>Browser WASM SIMD (Mode S1-Dense, 2-Step)</strong></td>
+                <td class="num">24.3 ms (0.9+14.8+8.5)</td>
+                <td class="num">30.67 ms</td>
+                <td class="num">55.0 ms</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <h3 style="font-size:0.86rem; margin:16px 0 8px; color:#f8fafc;">Web Q8 Quantization Fidelity Audit</h3>
+          <table>
+            <thead>
+              <tr>
+                <th>ONNX Graph</th>
+                <th>Size (MB)</th>
+                <th>Audit vs FP32 PyTorch</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>*_student_q8.onnx</code> (Clinical iEEG v5.1)</td>
+                <td class="num">14.50 MB</td>
+                <td class="hi">3.62× smaller · 0.000000 Future Leak</td>
+              </tr>
+              <tr>
+                <td><code>meanflow_step_q8.onnx</code> (Unified 1S/2S)</td>
+                <td class="num">54.38 MB</td>
+                <td class="hi">Mel MAE 0.0019 · MCD 0.031 dB</td>
+              </tr>
+              <tr>
+                <td><code>fe_{pre50,patch12,post50}_q8.onnx</code> (Stage 3B)</td>
+                <td class="num">47.95 MB</td>
+                <td class="hi">4/5 T15 test trials 0% CTC phn error</td>
+              </tr>
+              <tr>
+                <td><code>vocos_backbone_q8.onnx</code> + JS 1024-ISTFT</td>
+                <td class="num">14.86 MB</td>
+                <td class="hi">Audio MCD 0.417 dB · ISTFT 7.9e-9</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">
+            <span>v6 Expressive Self-Heal &amp; v7 Inner Privacy Archive</span>
+            <span class="badge cyan">Microelectrode Boundary</span>
+          </h2>
+          <table>
+            <thead>
+              <tr>
+                <th>Milestone</th>
+                <th>Metric / Benchmark</th>
+                <th>Verified Result</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>V6-M2</strong> Volitional Intonation</td>
+                <td>Question vs. Statement (<code>day482</code>, 48 trials)</td>
+                <td class="hi">81.25% acc</td>
+              </tr>
+              <tr>
+                <td><strong>V6-M3</strong> Mode S1.5 (Zero-LM)</td>
+                <td><code>CausalRNNTBridge</code> · 41.43 ms E2E</td>
+                <td class="hi">46.54% WER (-18.63 pp)</td>
+              </tr>
+              <tr>
+                <td><strong>V6-M4</strong> 2025 Zero-Prompt Heal</td>
+                <td><code>t15.2025.03.14</code> (0 labels, Test-Then-Adapt)</td>
+                <td class="hi">66.69% → 56.65% (-10.04 pp)</td>
+              </tr>
+              <tr>
+                <td><strong>V7-M2</strong> Mental Password (<code>T12</code>)</td>
+                <td>59.14% Unlock TPR · 3.55 ms Gate P50</td>
+                <td class="hi">6.49% FPR · 0.0-bit leak</td>
+              </tr>
+              <tr>
+                <td><strong>V7-M3</strong> <code>T17</code> <strong>Complete LIS</strong></td>
+                <td>Attempted (22-cls) / Pure Inner (15-cls)</td>
+                <td class="hi">52.10% / 32.77% (p=.001)</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <h3 style="font-size:0.84rem; margin:14px 0 8px; color:#f8fafc;">v6 &amp; v7 Audio Previews (<code>TYTYZhu/NeuroFlow-Voice-v6-v7</code>)</h3>
+          <div class="audio-box" style="margin-bottom:8px;">
+            <span style="font-size:0.78rem; color:#cbd5e1; min-width:170px;"><strong>Mode S2-v6 Expressive</strong> (utt00)</span>
+            <audio controls preload="none" src="https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v6-v7/resolve/main/audio_samples/v6/v6_s2_expressive_utt00.wav"></audio>
+          </div>
+          <div class="audio-box" style="margin-bottom:8px;">
+            <span style="font-size:0.78rem; color:#cbd5e1; min-width:170px;"><strong>T15 Inner Unlocked</strong> (utt01)</span>
+            <audio controls preload="none" src="https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v6-v7/resolve/main/audio_samples/v7/v7_inner_unlocked_utt01.wav"></audio>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

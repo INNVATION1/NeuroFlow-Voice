@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import overload
 
 import numpy as np
 import numpy.typing as npt
@@ -29,8 +30,9 @@ from neuroflow.frontend import (
     CausalMultimodalFrontend,
     PerceiverCoordReadIn,
 )
-from neuroflow.sappi import B2T_NUM_PHONEMES
+from neuroflow.sappi import B2T_NUM_PHONEMES, B2T_SIL_ID, STOP_B2T_IDS
 from neuroflow.v4_b2v.onnx_export import _onnx_export_static
+from neuroflow.vocoder import MIMI_NEURAL_STRIDE
 
 Float32Array = npt.NDArray[np.float32]
 
@@ -54,6 +56,8 @@ class CausalStudentConfig:
     num_phonemes: int = B2T_NUM_PHONEMES
     channel_drop_prob: float = 0.12
     dropout: float = 0.15
+    use_mel_aux_head: bool = False
+    mel_dim: int = 100
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,6 +70,15 @@ class DistillationLossWeights:
     kd_kl_weight: float = 0.70
     kd_temperature: float = 2.0
     feat_cos_weight: float = 0.45
+    kd_mode: str = "frame"
+    kd_block_frames: int = 25
+    kd_lme_mix: float = 0.35
+    kd_frame_anchor: float = 0.65
+    kd_transition_radius: int = 3
+    boundary_ce_boost: float = 2.2
+    mel_aux_weight: float = 0.0
+    mel_flux_weight: float = 0.0
+    mel_perceptual_weight: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,6 +90,7 @@ class StudentBatchOutput:
     prosody_pred_50hz: torch.Tensor  # (B, T_50, 3)
     cond_50hz: torch.Tensor  # (B, T_50, 384)
     teacher_proj_50hz: torch.Tensor  # (B, T_50, teacher_dim) training-only projection
+    mel_pred_50hz: torch.Tensor | None = None  # (B, T_50, mel_dim) training-only Mel prediction
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,6 +149,17 @@ class CausalDistilledIEEGStudent(nn.Module):
             nn.LayerNorm(cfg.cond_dim),
             nn.Linear(cfg.cond_dim, cfg.teacher_dim),
         )
+        # Optional training-only 100-bin Mel auxiliary head (excluded from step & ONNX export)
+        self.mel_aux_head: nn.Sequential | None
+        if cfg.use_mel_aux_head:
+            self.mel_aux_head = nn.Sequential(
+                nn.LayerNorm(cfg.cond_dim),
+                nn.Linear(cfg.cond_dim, 256),
+                nn.GELU(),
+                nn.Linear(256, cfg.mel_dim),
+            )
+        else:
+            self.mel_aux_head = None
 
     def init_state(
         self, batch_size: int = 1, device: torch.device | str | None = None
@@ -166,12 +191,14 @@ class CausalDistilledIEEGStudent(nn.Module):
         )
         phn_50 = out.phn_logits_50hz + self.phn_refine_50hz(out.cond_50hz)
         t_proj = self.teacher_proj(out.cond_50hz)
+        mel_pred = self.mel_aux_head(out.cond_50hz) if self.mel_aux_head is not None else None
         return StudentBatchOutput(
             phn_logits_12_5hz=out.phn_logits_12_5hz,
             phn_logits_50hz=phn_50,
             prosody_pred_50hz=out.prosody_pred_50hz,
             cond_50hz=out.cond_50hz,
             teacher_proj_50hz=t_proj,
+            mel_pred_50hz=mel_pred,
         )
 
     def forward_step(
@@ -206,6 +233,55 @@ class CausalDistilledIEEGStudent(nn.Module):
         )
 
 
+def _build_transition_mask_50hz(
+    frame_phn_50hz: torch.Tensor,
+    valid_50: torch.Tensor,
+    *,
+    radius: int = 3,
+    short_run_max_frames: int = 7,
+) -> torch.Tensor:
+    """Mark `±radius` frames around valid phoneme boundaries plus `<= 7`-frame active runs.
+
+    Used strictly on the `train` split in `kd_mode == "block_marginal"` so brief consonant
+    bursts (`<= 140 ms`) and `C->V` transitions (`±60 ms`) are shielded from blurred `500 ms`
+    frame-level teacher penalties while receiving boosted ground-truth `20 ms` frame CE.
+    """
+    bsz, t_50 = valid_50.shape
+    dev = valid_50.device
+    if t_50 <= 0:
+        return torch.zeros_like(valid_50)
+
+    y_long = frame_phn_50hz.long()
+    boundary_seed = torch.zeros((bsz, t_50), dtype=torch.bool, device=dev)
+    if t_50 >= 2:
+        both_valid = valid_50[:, 1:] & valid_50[:, :-1]
+        changed = both_valid & (y_long[:, 1:] != y_long[:, :-1])
+        boundary_seed[:, 1:] = changed
+
+    trans = boundary_seed.clone()
+    max_d = min(max(0, int(radius)), t_50 - 1)
+    for d in range(1, max_d + 1):
+        trans[:, d:] |= boundary_seed[:, :-d]
+        trans[:, :-d] |= boundary_seed[:, d:]
+
+    # Mark contiguous active phoneme runs (`0 < y < B2T_SIL_ID`) with length <= 7 frames (140 ms)
+    y_eff = torch.where(valid_50, y_long, torch.full_like(y_long, -1))
+    is_run_start = torch.ones((bsz, t_50), dtype=torch.bool, device=dev)
+    if t_50 >= 2:
+        is_run_start[:, 1:] = y_eff[:, 1:] != y_eff[:, :-1]
+    run_id = torch.cumsum(is_run_start.to(torch.long), dim=1) - 1
+    run_counts = torch.zeros((bsz, t_50), dtype=torch.long, device=dev)
+    run_counts.scatter_add_(1, run_id, torch.ones((bsz, t_50), dtype=torch.long, device=dev))
+    frame_run_len = torch.gather(run_counts, 1, run_id)
+    short_active = (
+        valid_50
+        & (y_long > 0)
+        & (y_long < B2T_SIL_ID)
+        & (frame_run_len <= max(1, int(short_run_max_frames)))
+    )
+    return (trans | short_active) & valid_50
+
+
 def compute_causal_distillation_loss(
     student_out: StudentBatchOutput,
     *,
@@ -216,15 +292,33 @@ def compute_causal_distillation_loss(
     prosody_tgt_50hz: torch.Tensor | None = None,
     teacher_phn_logits_50hz: torch.Tensor | None = None,
     teacher_latent_50hz: torch.Tensor | None = None,
+    mel_tgt_50hz: torch.Tensor | None = None,
+    mel_valid_trials: torch.Tensor | None = None,
+    frozen_mel_phn_head: nn.Module | None = None,
     weights: DistillationLossWeights = DistillationLossWeights(),
 ) -> tuple[torch.Tensor, dict[str, float]]:
     """Compute strictly leak-free supervised + `Universal Brain` teacher distillation loss."""
+    if weights.kd_mode not in ("frame", "block_marginal"):
+        raise ValueError(
+            f"Unsupported kd_mode={weights.kd_mode!r}; expected 'frame' or 'block_marginal'."
+        )
     dev = student_out.cond_50hz.device
     bsz, t_50, _ = student_out.cond_50hz.shape
     frame_idx = torch.arange(t_50, device=dev).unsqueeze(0)
     valid_50 = frame_idx < lens_50hz.unsqueeze(1)  # (B, T_50)
     valid_f = valid_50.to(torch.float32)
     denom_50 = torch.clamp(valid_f.sum(), min=1.0)
+
+    is_transition_50: torch.Tensor | None = None
+    steady_mask = valid_50
+    if weights.kd_mode == "block_marginal" and frame_phn_50hz is not None:
+        is_transition_50 = _build_transition_mask_50hz(
+            frame_phn_50hz=frame_phn_50hz,
+            valid_50=valid_50,
+            radius=max(0, int(weights.kd_transition_radius)),
+            short_run_max_frames=7,
+        )
+        steady_mask = valid_50 & (~is_transition_50)
 
     total = torch.zeros((), dtype=torch.float32, device=dev)
     metrics: dict[str, float] = {}
@@ -257,12 +351,31 @@ def compute_causal_distillation_loss(
     # 2. `50 Hz` frame-level phoneme supervision (e.g. Bouchard C->V or forced-aligned frames)
     if frame_phn_50hz is not None and weights.frame_ce_weight > 0.0:
         tgt_masked = torch.where(valid_50, frame_phn_50hz, torch.full_like(frame_phn_50hz, -100))
-        if bool((tgt_masked >= 0).any().item()):
-            l_ce = F.cross_entropy(
-                student_out.phn_logits_50hz.float().reshape(bsz * t_50, -1),
-                tgt_masked.reshape(bsz * t_50),
-                ignore_index=-100,
-            )
+        valid_ce = tgt_masked >= 0
+        if bool(valid_ce.any().item()):
+            if (
+                weights.kd_mode == "block_marginal"
+                and weights.boundary_ce_boost > 1.0
+                and is_transition_50 is not None
+            ):
+                ce_per_frame = F.cross_entropy(
+                    student_out.phn_logits_50hz.float().reshape(bsz * t_50, -1),
+                    tgt_masked.reshape(bsz * t_50),
+                    ignore_index=-100,
+                    reduction="none",
+                ).view(bsz, t_50)
+                ce_w = torch.where(
+                    is_transition_50,
+                    torch.full_like(valid_f, float(weights.boundary_ce_boost)),
+                    torch.ones_like(valid_f),
+                ) * valid_ce.to(torch.float32)
+                l_ce = (ce_per_frame * ce_w).sum() / torch.clamp(ce_w.sum(), min=1.0)
+            else:
+                l_ce = F.cross_entropy(
+                    student_out.phn_logits_50hz.float().reshape(bsz * t_50, -1),
+                    tgt_masked.reshape(bsz * t_50),
+                    ignore_index=-100,
+                )
             total = total + weights.frame_ce_weight * l_ce
             metrics["loss_frame_ce"] = float(l_ce.detach().item())
 
@@ -287,30 +400,235 @@ def compute_causal_distillation_loss(
         metrics["loss_prosody"] = float(l_pro.detach().item())
 
     # 4. Privileged `Universal Brain` Soft-Phoneme KL Distillation (`train` split ONLY)
+    b_blk = max(1, int(weights.kd_block_frames))
+    mix = float(min(max(weights.kd_lme_mix, 0.0), 1.0))
+    frame_anchor = float(min(max(weights.kd_frame_anchor, 0.0), 1.0))
+    steady_f = steady_mask.to(torch.float32)
+    steady_den = steady_f.sum()
+    has_steady = bool(float(steady_den.item()) > 0.0)
+
     if teacher_phn_logits_50hz is not None and weights.kd_kl_weight > 0.0:
-        temp = max(0.5, weights.kd_temperature)
-        t_probs = F.softmax(teacher_phn_logits_50hz.detach().float() / temp, dim=-1)
-        s_log_probs = F.log_softmax(student_out.phn_logits_50hz.float() / temp, dim=-1)
-        kl_per_frame = F.kl_div(s_log_probs, t_probs, reduction="none").sum(dim=-1) * (temp * temp)
-        l_kd = (kl_per_frame * valid_f).sum() / denom_50
-        total = total + weights.kd_kl_weight * l_kd
-        metrics["loss_kd_kl"] = float(l_kd.detach().item())
+        temp = max(0.5, float(weights.kd_temperature))
+        z_t_all = teacher_phn_logits_50hz.detach().float()
+        z_s_all = student_out.phn_logits_50hz.float()
+        if weights.kd_mode == "frame":
+            t_probs = F.softmax(z_t_all / temp, dim=-1)
+            s_log_probs = F.log_softmax(z_s_all / temp, dim=-1)
+            kl_per_frame = F.kl_div(s_log_probs, t_probs, reduction="none").sum(dim=-1) * (
+                temp * temp
+            )
+            l_kd = (kl_per_frame * valid_f).sum() / denom_50
+            total = total + weights.kd_kl_weight * l_kd
+            metrics["loss_kd_kl"] = float(l_kd.detach().item())
+        else:
+            l_kd_steady = torch.zeros((), dtype=torch.float32, device=dev)
+            if has_steady and frame_anchor > 0.0:
+                t_probs_all = F.softmax(z_t_all / temp, dim=-1)
+                s_lp_all = F.log_softmax(z_s_all / temp, dim=-1)
+                kl_frame_all = F.kl_div(s_lp_all, t_probs_all, reduction="none").sum(dim=-1) * (
+                    temp * temp
+                )
+                l_kd_steady = (kl_frame_all * steady_f).sum() / torch.clamp(steady_den, min=1.0)
+
+            kl_num = torch.zeros((), dtype=torch.float32, device=dev)
+            kl_den = torch.zeros((), dtype=torch.float32, device=dev)
+            lme_beta = max(2.0, temp)
+            for s0 in range(0, t_50, b_blk):
+                s1 = min(t_50, s0 + b_blk)
+                m_blk = valid_50[:, s0:s1]
+                m_blk_f = m_blk.to(torch.float32)
+                n_valid_b = m_blk_f.sum(dim=1)
+                blk_ok = n_valid_b >= 4.0
+                if not bool(blk_ok.any().item()):
+                    continue
+                denom_nb = torch.clamp(n_valid_b, min=1.0).unsqueeze(-1)
+                m_3d = m_blk_f.unsqueeze(-1)
+                z_t_blk = z_t_all[:, s0:s1, :]
+                z_s_blk = z_s_all[:, s0:s1, :]
+
+                p_t_b = F.softmax(((z_t_blk * m_3d).sum(dim=1) / denom_nb) / temp, dim=-1)
+                log_p_s = F.log_softmax(z_s_blk / temp, dim=-1)
+                p_s_mean_b = (torch.exp(log_p_s) * m_3d).sum(dim=1) / denom_nb
+
+                safe_mask = m_blk | (~blk_ok).unsqueeze(1)
+                log_p_s_masked = torch.where(
+                    safe_mask.unsqueeze(-1),
+                    log_p_s * lme_beta,
+                    torch.full_like(log_p_s, -1.0e9),
+                )
+                z_s_lme_b = (
+                    torch.logsumexp(log_p_s_masked, dim=1) - torch.log(denom_nb)
+                ) / lme_beta
+
+                kl_mean_b = F.kl_div(
+                    torch.log(torch.clamp(p_s_mean_b, min=1.0e-7)),
+                    p_t_b,
+                    reduction="none",
+                ).sum(dim=-1)
+                kl_lme_b = F.kl_div(
+                    F.log_softmax(z_s_lme_b, dim=-1),
+                    p_t_b,
+                    reduction="none",
+                ).sum(dim=-1)
+                kl_b = ((1.0 - mix) * kl_mean_b + mix * kl_lme_b) * (temp * temp)
+                w_b = torch.where(blk_ok, n_valid_b, torch.zeros_like(n_valid_b))
+                kl_num = kl_num + (kl_b * w_b).sum()
+                kl_den = kl_den + w_b.sum()
+
+            has_block = bool(float(kl_den.item()) > 0.0)
+            l_kd_blk = kl_num / torch.clamp(kl_den, min=1.0)
+            w_steady = frame_anchor if has_steady else 0.0
+            w_block = (1.0 - frame_anchor) if has_block else 0.0
+            w_sum = w_steady + w_block
+            if w_sum > 0.0:
+                l_kd = (w_steady * l_kd_steady + w_block * l_kd_blk) / w_sum
+                total = total + weights.kd_kl_weight * l_kd
+                metrics["loss_kd_kl"] = float(l_kd.detach().item())
 
     # 5. Privileged `Universal Brain` `384D` Cortical Latent Cosine Distillation (`train` ONLY)
     if teacher_latent_50hz is not None and weights.feat_cos_weight > 0.0:
-        t_lat = F.normalize(teacher_latent_50hz.detach().float(), dim=-1, eps=1e-6)
-        s_lat = F.normalize(student_out.teacher_proj_50hz.float(), dim=-1, eps=1e-6)
-        cos_dist = 1.0 - (t_lat * s_lat).sum(dim=-1)
-        l_feat = (cos_dist * valid_f).sum() / denom_50
-        total = total + weights.feat_cos_weight * l_feat
-        metrics["loss_feat_cos"] = float(l_feat.detach().item())
+        t_lat_all = teacher_latent_50hz.detach().float()
+        s_lat_all = student_out.teacher_proj_50hz.float()
+        if weights.kd_mode == "frame":
+            t_lat = F.normalize(t_lat_all, dim=-1, eps=1e-6)
+            s_lat = F.normalize(s_lat_all, dim=-1, eps=1e-6)
+            cos_dist = 1.0 - (t_lat * s_lat).sum(dim=-1)
+            l_feat = (cos_dist * valid_f).sum() / denom_50
+            total = total + weights.feat_cos_weight * l_feat
+            metrics["loss_feat_cos"] = float(l_feat.detach().item())
+        else:
+            l_feat_steady = torch.zeros((), dtype=torch.float32, device=dev)
+            if has_steady and frame_anchor > 0.0:
+                t_lat_n = F.normalize(t_lat_all, dim=-1, eps=1e-6)
+                s_lat_n = F.normalize(s_lat_all, dim=-1, eps=1e-6)
+                cos_frame_all = 1.0 - (t_lat_n * s_lat_n).sum(dim=-1)
+                l_feat_steady = (cos_frame_all * steady_f).sum() / torch.clamp(steady_den, min=1.0)
+
+            cos_num = torch.zeros((), dtype=torch.float32, device=dev)
+            cos_den = torch.zeros((), dtype=torch.float32, device=dev)
+            for s0 in range(0, t_50, b_blk):
+                s1 = min(t_50, s0 + b_blk)
+                m_blk = valid_50[:, s0:s1]
+                m_blk_f = m_blk.to(torch.float32)
+                n_valid_b = m_blk_f.sum(dim=1)
+                blk_ok = n_valid_b >= 4.0
+                if not bool(blk_ok.any().item()):
+                    continue
+                denom_nb = torch.clamp(n_valid_b, min=1.0).unsqueeze(-1)
+                m_3d = m_blk_f.unsqueeze(-1)
+                t_mean_b = F.normalize(
+                    (t_lat_all[:, s0:s1, :] * m_3d).sum(dim=1) / denom_nb, dim=-1, eps=1e-6
+                )
+                s_mean_b = F.normalize(
+                    (s_lat_all[:, s0:s1, :] * m_3d).sum(dim=1) / denom_nb, dim=-1, eps=1e-6
+                )
+                cos_b = 1.0 - (t_mean_b * s_mean_b).sum(dim=-1)
+                w_b = torch.where(blk_ok, n_valid_b, torch.zeros_like(n_valid_b))
+                cos_num = cos_num + (cos_b * w_b).sum()
+                cos_den = cos_den + w_b.sum()
+
+            has_cos_block = bool(float(cos_den.item()) > 0.0)
+            l_feat_blk = cos_num / torch.clamp(cos_den, min=1.0)
+            w_steady = frame_anchor if has_steady else 0.0
+            w_block = (1.0 - frame_anchor) if has_cos_block else 0.0
+            w_sum = w_steady + w_block
+            if w_sum > 0.0:
+                l_feat = (w_steady * l_feat_steady + w_block * l_feat_blk) / w_sum
+                total = total + weights.feat_cos_weight * l_feat
+                metrics["loss_feat_cos"] = float(l_feat.detach().item())
+
+    # 6. Train-only `50 Hz` Mel Auxiliary + First-Difference Spectral Flux + Perceptual Phoneme CE
+    if student_out.mel_pred_50hz is not None and mel_tgt_50hz is not None:
+        if mel_valid_trials is not None:
+            mel_trial_mask = mel_valid_trials.to(device=dev, dtype=torch.bool).view(bsz, 1)
+        else:
+            mel_trial_mask = torch.ones((bsz, 1), dtype=torch.bool, device=dev)
+        mel_valid_50 = valid_50 & mel_trial_mask
+        if bool(mel_valid_50.any().item()):
+            mel_valid_f = mel_valid_50.to(torch.float32)
+            denom_mel = torch.clamp(mel_valid_f.sum(), min=1.0)
+            mel_pred = student_out.mel_pred_50hz.float()
+            mel_tgt = mel_tgt_50hz.detach().float()
+
+            if weights.mel_aux_weight > 0.0:
+                l_mel_frame = F.smooth_l1_loss(
+                    mel_pred, mel_tgt, reduction="none", beta=0.25
+                ).mean(dim=-1)
+                l_mel_aux = (l_mel_frame * mel_valid_f).sum() / denom_mel
+                total = total + weights.mel_aux_weight * l_mel_aux
+                metrics["loss_mel_aux"] = float(l_mel_aux.detach().item())
+
+            if weights.mel_flux_weight > 0.0 and t_50 >= 2:
+                adj_valid = mel_valid_50[:, 1:] & mel_valid_50[:, :-1]
+                if bool(adj_valid.any().item()):
+                    adj_f = adj_valid.to(torch.float32)
+                    d_pred = mel_pred[:, 1:, :] - mel_pred[:, :-1, :]
+                    d_tgt = mel_tgt[:, 1:, :] - mel_tgt[:, :-1, :]
+                    flux_l1 = torch.abs(d_pred - d_tgt).mean(dim=-1)
+                    l_mel_flux = (flux_l1 * adj_f).sum() / torch.clamp(adj_f.sum(), min=1.0)
+                    total = total + weights.mel_flux_weight * l_mel_flux
+                    metrics["loss_mel_flux"] = float(l_mel_flux.detach().item())
+
+            if (
+                weights.mel_perceptual_weight > 0.0
+                and frozen_mel_phn_head is not None
+                and frame_phn_50hz is not None
+            ):
+                frozen_mel_phn_head.eval()
+                for p_head in frozen_mel_phn_head.parameters():
+                    if p_head.requires_grad:
+                        p_head.requires_grad_(False)
+                head_out = frozen_mel_phn_head(mel_pred)
+                mel_phn_logits: torch.Tensor = (
+                    head_out[0] if isinstance(head_out, tuple) else head_out
+                )
+                phn_w_buf = getattr(frozen_mel_phn_head, "phn_weights", None)
+                if isinstance(phn_w_buf, torch.Tensor):
+                    ce_weights = phn_w_buf.to(device=dev, dtype=torch.float32)
+                else:
+                    n_cls = int(mel_phn_logits.shape[-1])
+                    ce_weights = torch.full((n_cls,), 1.25, dtype=torch.float32, device=dev)
+                    ce_weights[0] = 0.50
+                    if n_cls > B2T_SIL_ID:
+                        ce_weights[B2T_SIL_ID] = 0.55
+                    for sid in STOP_B2T_IDS:
+                        if sid < n_cls:
+                            ce_weights[sid] = 1.65
+                mel_phn_tgt = torch.where(
+                    mel_valid_50,
+                    frame_phn_50hz.long(),
+                    torch.full_like(frame_phn_50hz.long(), -100),
+                )
+                if bool((mel_phn_tgt >= 0).any().item()):
+                    l_mel_perc = F.cross_entropy(
+                        mel_phn_logits.float().reshape(bsz * t_50, -1),
+                        mel_phn_tgt.reshape(bsz * t_50),
+                        weight=ce_weights,
+                        ignore_index=-100,
+                    )
+                    total = total + weights.mel_perceptual_weight * l_mel_perc
+                    metrics["loss_mel_perceptual"] = float(l_mel_perc.detach().item())
 
     metrics["loss_total"] = float(total.detach().item())
     return total, metrics
 
 
+def _static_onnx_shape(dims: list[object]) -> tuple[int, ...]:
+    out: list[int] = []
+    for dim in dims:
+        if isinstance(dim, int):
+            out.append(dim)
+        else:
+            raise ValueError(f"Expected static integer ONNX shape dimension, got {dim!r}.")
+    return tuple(out)
+
+
 class _FixedWindowStudentONNXWrapper(nn.Module):
-    """Static-shape single-frame (`20 ms`) wrapper for zero-overhead CPU ONNX Runtime export."""
+    """Static-shape single-frame (`20 ms`) wrapper for zero-overhead CPU ONNX Runtime export.
+
+    Holds ONLY `backbone` and `phn_refine_50hz` — `teacher_proj` and `mel_aux_head` are
+    strictly excluded so exported ONNX size and single-core CPU latency have zero overhead.
+    """
 
     def __init__(
         self,
@@ -319,7 +637,8 @@ class _FixedWindowStudentONNXWrapper(nn.Module):
         modality_id: int = 1,
     ) -> None:
         super().__init__()
-        self.student = student
+        self.backbone = student.backbone
+        self.phn_refine_50hz = student.phn_refine_50hz
         self.register_buffer("coords_nc", channel_coords_nc.detach().clone().float())
         self.modality_id = modality_id
         self.window_size = student.cfg.window_size
@@ -350,7 +669,7 @@ class _FixedWindowStudentONNXWrapper(nn.Module):
         torch.Tensor,
     ]:
         """Single `20 ms` step with fixed-size `(n_layers, 1, n_heads, W-1, head_dim)` KV bank."""
-        fe = self.student.backbone
+        fe = self.backbone
         day_zero = torch.zeros((1,), dtype=torch.long, device=x_bc.device)
         x_t = fe.read_in.forward_step(
             x_bc, day_zero, channel_coords_nc=self.coords_nc, modality_id=self.modality_id
@@ -436,7 +755,7 @@ class _FixedWindowStudentONNXWrapper(nn.Module):
         cond_50 = fe.cond_50hz_proj(fuse_in)  # (1, 384)
         # Base 50 Hz logits come from latest emitted 12.5 Hz patch logits + 50 Hz residual refine
         # Refine 50 Hz delta directly on cond_50; caller adds latest emitted 12.5 Hz patch logits
-        phn_50_delta = self.student.phn_refine_50hz(cond_50)
+        phn_50_delta = self.phn_refine_50hz(cond_50)
         return (
             phn_50_delta,
             pro_raw.squeeze(1),
@@ -453,6 +772,18 @@ class _FixedWindowStudentONNXWrapper(nn.Module):
 class StatefulONNXCausalIEEGStudent:
     """Single-core CPU ONNX Runtime stateful `20 ms` (`50 Hz`) runner for causal student."""
 
+    @overload
+    def __init__(
+        self,
+        student: Path | str,
+        channel_coords_nc: None = None,
+        export_dir: None = None,
+        modality_id: int = 1,
+        ort_threads: int = 1,
+        force_reexport: bool = False,
+    ) -> None: ...
+
+    @overload
     def __init__(
         self,
         student: CausalDistilledIEEGStudent,
@@ -461,7 +792,63 @@ class StatefulONNXCausalIEEGStudent:
         modality_id: int = 1,
         ort_threads: int = 1,
         force_reexport: bool = True,
+    ) -> None: ...
+
+    def __init__(
+        self,
+        student: CausalDistilledIEEGStudent | Path | str,
+        channel_coords_nc: Float32Array | None = None,
+        export_dir: Path | None = None,
+        modality_id: int = 1,
+        ort_threads: int = 1,
+        force_reexport: bool = True,
     ) -> None:
+        sess_opts = ort.SessionOptions()
+        sess_opts.intra_op_num_threads = max(1, ort_threads)
+        sess_opts.inter_op_num_threads = 1
+        sess_opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+
+        if isinstance(student, (Path, str)):
+            self.onnx_path = Path(student)
+            self.session = ort.InferenceSession(
+                str(self.onnx_path), sess_options=sess_opts, providers=["CPUExecutionProvider"]
+            )
+            in_shapes = {
+                inp.name: _static_onnx_shape(list(inp.shape)) for inp in self.session.get_inputs()
+            }
+            out_shapes = {
+                out.name: _static_onnx_shape(list(out.shape)) for out in self.session.get_outputs()
+            }
+            self.n_channels = in_shapes["x_bc"][1]
+            readin_out = in_shapes["conv_hist"][1]
+            self._conv_hist_len = in_shapes["conv_hist"][2]
+            self._patch_hist_len = in_shapes["patch_hist"][1]
+            d_model = in_shapes["latest_ctx"][1] - 64
+            n_layers, _, n_heads, kv_hist_len, head_dim = in_shapes["k_bank"]
+            num_phonemes = out_shapes["phn_50_delta"][1]
+            cond_dim = out_shapes["cond_50"][1]
+            self.cfg = CausalStudentConfig(
+                readin_out_features=readin_out,
+                d_model=d_model,
+                n_heads=n_heads,
+                n_layers=n_layers,
+                conv_kernel=self._conv_hist_len + 1,
+                patch_size=self._patch_hist_len + 1,
+                window_size=kv_hist_len + 1,
+                cond_dim=cond_dim,
+                teacher_dim=cond_dim,
+                num_phonemes=num_phonemes,
+            )
+            self.patch_stride = int(MIMI_NEURAL_STRIDE)
+            self.head_dim = head_dim
+            self.kv_hist_len = kv_hist_len
+            self.reset()
+            return
+
+        if channel_coords_nc is None or export_dir is None:
+            raise ValueError(
+                "channel_coords_nc and export_dir are required when exporting from PyTorch student."
+            )
         export_dir.mkdir(parents=True, exist_ok=True)
         n_ch = int(channel_coords_nc.shape[0])
         self.onnx_path = export_dir / f"causal_ieeg_student_{n_ch}ch.onnx"
@@ -470,6 +857,8 @@ class StatefulONNXCausalIEEGStudent:
         self.patch_stride = student.backbone.patch_stride
         self.head_dim = self.cfg.d_model // self.cfg.n_heads
         self.kv_hist_len = max(1, self.cfg.window_size - 1)
+        self._conv_hist_len = max(1, self.cfg.conv_kernel - 1)
+        self._patch_hist_len = max(1, self.cfg.patch_size - 1)
 
         stu_cpu = student.cpu().eval()
         coords_t = torch.from_numpy(channel_coords_nc.astype(np.float32))
@@ -480,11 +869,11 @@ class StatefulONNXCausalIEEGStudent:
             dummy_inputs = (
                 torch.zeros((1, n_ch), dtype=torch.float32),
                 torch.zeros(
-                    (1, self.cfg.readin_out_features, max(1, self.cfg.conv_kernel - 1)),
+                    (1, self.cfg.readin_out_features, self._conv_hist_len),
                     dtype=torch.float32,
                 ),
                 torch.zeros(
-                    (1, max(1, self.cfg.patch_size - 1), self.cfg.readin_out_features),
+                    (1, self._patch_hist_len, self.cfg.readin_out_features),
                     dtype=torch.float32,
                 ),
                 torch.zeros((1, self.cfg.d_model + 64), dtype=torch.float32),
@@ -528,21 +917,24 @@ class StatefulONNXCausalIEEGStudent:
                 ],
             )
 
-        sess_opts = ort.SessionOptions()
-        sess_opts.intra_op_num_threads = max(1, ort_threads)
-        sess_opts.inter_op_num_threads = 1
-        sess_opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
         self.session = ort.InferenceSession(
             str(self.onnx_path), sess_options=sess_opts, providers=["CPUExecutionProvider"]
         )
         self.reset()
 
+    @classmethod
+    def from_onnx_path(
+        cls, onnx_path: Path | str, *, ort_threads: int = 1
+    ) -> StatefulONNXCausalIEEGStudent:
+        """Load a pre-exported FP32 or INT8 Q8 stateful student ONNX file directly."""
+        return cls(onnx_path, ort_threads=ort_threads)
+
     def reset(self) -> None:
         self.conv_hist = np.zeros(
-            (1, self.cfg.readin_out_features, max(1, self.cfg.conv_kernel - 1)), dtype=np.float32
+            (1, self.cfg.readin_out_features, self._conv_hist_len), dtype=np.float32
         )
         self.patch_hist = np.zeros(
-            (1, max(1, self.cfg.patch_size - 1), self.cfg.readin_out_features), dtype=np.float32
+            (1, self._patch_hist_len, self.cfg.readin_out_features), dtype=np.float32
         )
         self.latest_ctx = np.zeros((1, self.cfg.d_model + 64), dtype=np.float32)
         self.latest_phn_12 = np.zeros((1, self.cfg.num_phonemes), dtype=np.float32)

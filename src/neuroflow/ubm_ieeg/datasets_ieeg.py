@@ -55,6 +55,7 @@ UBM_IEEG_FS_HZ: int = 500
 UBM_POSITION_FACTOR_MM_TO_SCALED_M: float = 1.0e-3 * 4.348
 ALL_DUTCH_IDS: tuple[str, ...] = tuple(f"sub-{i:02d}" for i in range(1, 11))
 DUTCH_HELDOUT_IDS: tuple[str, ...] = ("sub-03", "sub-08")
+ALL_BOUCHARD_IDS: tuple[str, ...] = ("EC2", "EC9", "GP31", "GP33")
 
 # Bouchard et al. (Nature 2013) consonant-vowel syllable spelling -> ARPAbet (B2T phoneme set)
 BOUCHARD_CONSONANT_ARPABET: dict[str, str] = {
@@ -81,7 +82,7 @@ BOUCHARD_CONSONANT_ARPABET: dict[str, str] = {
     "y": "Y",
     "z": "Z",
 }
-BOUCHARD_VOWEL_ARPABET: dict[str, str] = {"aa": "AA", "ee": "IY", "oo": "UW"}
+BOUCHARD_VOWEL_ARPABET: dict[str, str] = {"aa": "AA", "ah": "AA", "ee": "IY", "oo": "UW"}
 BOUCHARD_OFF_DESIGN_ARPABET: dict[str, tuple[str, ...]] = {
     "ha": ("HH", "AA"),
     "ya": ("Y", "AA"),
@@ -416,17 +417,34 @@ def download_angrick2025_osf(
     """Download `Angrick2025Real` (`https://osf.io/s9juc/`, `CC-BY-4.0`) via OSF v2 JSON API."""
     raw_root.mkdir(parents=True, exist_ok=True)
     sentinel = raw_root / ".osf_s9juc_complete.json"
-    if sentinel.exists() and max_runs_per_task is None:
+    existing_tasks: list[str] = []
+    existing_num_files = 0
+    if sentinel.exists():
+        try:
+            sent_payload = json.loads(sentinel.read_text(encoding="utf-8"))
+            if isinstance(sent_payload, dict):
+                raw_tasks = sent_payload.get("tasks", [])
+                if isinstance(raw_tasks, list):
+                    existing_tasks = [str(t) for t in raw_tasks if str(t)]
+                existing_num_files = int(sent_payload.get("num_files", 0) or 0)
+        except (OSError, ValueError, TypeError):
+            existing_tasks = []
+            existing_num_files = 0
+
+    existing_set = set(existing_tasks)
+    missing_tasks = tuple(t for t in include_tasks if t not in existing_set)
+    if sentinel.exists() and not missing_tasks:
         return raw_root
 
+    active_tasks = missing_tasks if (sentinel.exists() and existing_tasks) else include_tasks
     listing = _walk_osf_folder("https://api.osf.io/v2/nodes/s9juc/files/osfstorage/")
     filtered: list[tuple[str, str, int]] = []
     seen_stems_per_task: dict[str, list[str]] = {}
     for rel_path, dl_url, sz in sorted(listing, key=lambda t: t[0]):
         top = rel_path.split("/", 1)[0]
-        if top not in include_tasks:
+        if top not in active_tasks:
             continue
-        stem = str(Path(rel_path).with_suffix(""))
+        stem = re.sub(r"_trials$", "", str(Path(rel_path).with_suffix("")))
         stems = seen_stems_per_task.setdefault(top, [])
         if stem not in stems:
             if max_runs_per_task is not None and len(stems) >= max_runs_per_task:
@@ -446,8 +464,16 @@ def download_angrick2025_osf(
             print(f"  [Angrick2025 OSF] {idx}/{len(filtered)} ready ({rel_path})", flush=True)
 
     if max_runs_per_task is None:
+        merged_tasks = list(dict.fromkeys([*existing_tasks, *include_tasks]))
         sentinel.write_text(
-            json.dumps({"num_files": len(filtered), "tasks": list(include_tasks)}, indent=2) + "\n",
+            json.dumps(
+                {
+                    "num_files": existing_num_files + len(filtered),
+                    "tasks": merged_tasks,
+                },
+                indent=2,
+            )
+            + "\n",
             encoding="utf-8",
         )
     return raw_root
@@ -852,6 +878,257 @@ def build_or_load_angrick2025_suites(
     }
 
 
+def _syllable_or_text_to_b2t_phonemes(label: str) -> Int64Array:
+    """Map CV syllable stimuli via `_bouchard_syllable_to_arpabet` first, else CMUdict/fallback."""
+    arp_seq = _bouchard_syllable_to_arpabet(label)
+    if arp_seq is not None:
+        ids = [
+            int(PHONEME_STR_TO_B2T_ID[p])
+            for p in arp_seq
+            if p in PHONEME_STR_TO_B2T_ID and 0 < PHONEME_STR_TO_B2T_ID[p] < B2T_SIL_ID
+        ]
+        if ids:
+            return np.asarray(ids, dtype=np.int64)
+    return english_text_to_b2t_phonemes(label)
+
+
+def build_or_load_angrick2025_syllables_suite(
+    paths: StoragePaths,
+    mel_scaler: TrainSplitScaler,
+    *,
+    smoke: bool = False,
+    force_rebuild: bool = False,
+) -> IEEGDatasetSuite:
+    """Build or load leak-free `Angrick2025` `SyllableRepetition` (`128-ch` ALS ECoG) suite."""
+    cache_syl = paths.processed_dir / (
+        "ubm_angrick_syllables_smoke" if smoke else "ubm_angrick_syllables"
+    )
+    if not force_rebuild and (cache_syl / "suite_manifest.json").exists():
+        return _load_suite_cache(cache_syl)
+
+    raw_root = paths.raw_dir / "angrick2025_s9juc"
+    download_angrick2025_osf(
+        raw_root,
+        include_tasks=("SyllableRepetition",),
+        max_runs_per_task=4 if smoke else None,
+    )
+    grid_ch_names, ubm_pos, stu_n4 = _build_angrick_128ch_anatomical_coords()
+    vocos_space: VocosMelSpace | None = None
+
+    trial_sec = 2.0
+    t_500 = int(round(trial_sec * UBM_IEEG_FS_HZ))  # 1000 @ 500 Hz
+    t_50 = int(round(trial_sec * 50.0))  # 100 @ 50 Hz
+    syl_mats = sorted((raw_root / "SyllableRepetition").glob("**/*.mat"))
+    syl_runs = sorted([f"{p.parent.name}/{p.stem}" for p in syl_mats])
+    n_runs = len(syl_runs)
+    n_tr_runs = max(1, int(round(n_runs * 0.70))) if n_runs >= 3 else n_runs
+    n_va_runs = max(1, int(round(n_runs * 0.15))) if n_runs >= 3 else 0
+    if n_runs >= 3 and (n_tr_runs + n_va_runs >= n_runs):
+        n_tr_runs = max(1, n_runs - 2)
+        n_va_runs = 1
+
+    raw_records: list[dict[str, Any]] = []
+    valid_ch_accum = np.ones((128,), dtype=np.bool_)
+
+    for mat_p in syl_mats:
+        m = scipy.io.loadmat(str(mat_p), squeeze_me=True, struct_as_record=False)
+        params = m["parameters"]
+        names = [str(nm) for nm in np.atleast_1d(params.ChannelNames.Value)]
+        ecog_idx = [i for i, nm in enumerate(names) if nm.startswith("chan")][:128]
+        if len(ecog_idx) < 128:
+            continue
+        offset = np.asarray(params.SourceChOffset.NumericValue, dtype=np.float32)[ecog_idx, None]
+        gain = np.asarray(params.SourceChGain.NumericValue, dtype=np.float32)[ecog_idx, None]
+        sig_ct = (np.asarray(m["signal"], dtype=np.float32).T[ecog_idx] - offset) * gain
+        sfreq = float(params.SamplingRate.NumericValue)
+
+        bads = {str(c) for c in np.atleast_1d(m.get("bad_channels", []))}
+        for local_i, orig_i in enumerate(ecog_idx):
+            if names[orig_i] in bads:
+                sig_ct[local_i, :] = 0.0
+                valid_ch_accum[local_i] = False
+
+        ubm_500_full = causal_preprocess_ubm_500hz_unscaled(sig_ct, sfreq)
+        dsp_ext = CausalIEEGExtractor(
+            grid_ch_names,
+            cfg=CausalIEEGConfig(srate_hz=sfreq, target_fps_hz=50.0, line_freq_hz=60.0),
+        )
+        causal_50_full = _process_ieeg_streaming_chunks(dsp_ext, sig_ct.T)
+
+        wav_p = mat_p.with_suffix(".wav")
+        vad_p = mat_p.with_suffix(".vad")
+        lab_p = mat_p.with_name(f"{mat_p.stem}_trials.lab")
+        wav_24k: Float32Array | None = None
+        if wav_p.exists():
+            if vocos_space is None:
+                vocos_space = VocosMelSpace(paths=paths, device="cpu", scaler=mel_scaler)
+            wav_24k = _read_wav_to_24k(wav_p)
+
+        vad_segs: list[tuple[float, float]] = []
+        if vad_p.exists():
+            with vad_p.open("r", encoding="utf-8") as vf:
+                for line in vf:
+                    parts = line.strip().split()
+                    if len(parts) >= 3 and int(float(parts[2])) == 1:
+                        vad_segs.append((float(parts[0]), float(parts[1])))
+
+        trial_events: list[tuple[float, str]] = []
+        if "states" in m and hasattr(m["states"], "StimulusCode") and hasattr(params, "Stimuli"):
+            code = np.asarray(m["states"].StimulusCode, dtype=np.int64).reshape(-1)
+            stim_arr = np.atleast_2d(params.Stimuli.Value)[0]
+            labels = [str(lbl).strip() for lbl in stim_arr]
+            change = np.flatnonzero(np.diff(np.r_[0, code, 0]))
+            starts, _stops = change[:-1], change[1:]
+            keep = code[starts] > 0
+            for s_samp in starts[keep]:
+                idx_lbl = int(code[s_samp]) - 1
+                if 0 <= idx_lbl < len(labels):
+                    trial_events.append((float(s_samp) / sfreq, labels[idx_lbl].strip()))
+        elif lab_p.exists():
+            with lab_p.open("r", encoding="utf-8") as lf:
+                for line in lf:
+                    parts = line.strip().split()
+                    if len(parts) >= 3:
+                        trial_events.append((float(parts[0]), parts[2].strip()))
+
+        sess_name = mat_p.parent.name
+        run_stem = mat_p.stem
+        run_key = f"{sess_name}/{run_stem}"
+        r_idx = syl_runs.index(run_key) if run_key in syl_runs else 0
+        if n_runs >= 3:
+            base_split = (
+                "train"
+                if r_idx < n_tr_runs
+                else ("val" if r_idx < n_tr_runs + n_va_runs else "test")
+            )
+        else:
+            base_split = "train"
+
+        for tr_i, (onset_s, lbl) in enumerate(trial_events):
+            if not re.search(r"[a-zA-Z]", lbl) or lbl.upper() in (
+                "SILENCE",
+                "+",
+                "REST",
+                "NAN",
+                "NONE",
+            ):
+                continue
+            s_500 = int(round(onset_s * UBM_IEEG_FS_HZ))
+            s_50 = int(round(onset_s * 50.0))
+            if s_500 + t_500 > ubm_500_full.shape[1] or s_50 + t_50 > causal_50_full.shape[0]:
+                continue
+
+            seg_500 = ubm_500_full[:, s_500 : s_500 + t_500].copy()
+            seg_50 = causal_50_full[s_50 : s_50 + t_50, :].copy()
+            phn_ctc = _syllable_or_text_to_b2t_phonemes(lbl)
+
+            sp_s50 = int(round(0.35 * 50.0))
+            sp_e50 = int(round(min(trial_sec - 0.25, 1.65) * 50.0))
+            for v_s, v_e in vad_segs:
+                if v_e > onset_s + 0.10 and v_s < onset_s + trial_sec - 0.10:
+                    sp_s50 = max(0, int(round((v_s - onset_s) * 50.0)))
+                    sp_e50 = min(
+                        t_50, max(sp_s50 + len(phn_ctc), int(round((v_e - onset_s) * 50.0)))
+                    )
+                    break
+            frame_phn = _build_frame_phonemes_from_span(phn_ctc, t_50, sp_s50, sp_e50)
+
+            mel_seg: Float32Array | None = None
+            pro_seg = np.zeros((t_50, 3), dtype=np.float32)
+            pro_seg[:, 1] = -1.45
+            pro_seg[sp_s50:sp_e50, 1] = 0.35
+            pro_seg[sp_s50:sp_e50, 2] = 1.0
+            if wav_24k is not None and vocos_space is not None:
+                s_24k = int(round(onset_s * 24000.0))
+                n_24k = t_50 * SAMPLES_PER_50HZ_FRAME
+                if s_24k + n_24k <= len(wav_24k):
+                    w_clip = wav_24k[s_24k : s_24k + n_24k]
+                    mel_raw = vocos_space.encode_waveform_50hz(w_clip, normalize=True)[:t_50]
+                    if mel_raw.shape[0] == t_50:
+                        mel_seg = mel_raw.astype(np.float32)
+                    f0_50, en_50, vad_50 = extract_f0_and_energy_50hz(w_clip, sample_rate=24000)
+                    if len(f0_50) >= t_50:
+                        pro_seg[:, 0] = np.clip(f0_50[:t_50], -3.5, 3.5)
+                        pro_seg[:, 1] = np.clip(en_50[:t_50], -5.0, 5.0)
+                        pro_seg[:, 2] = np.clip(vad_50[:t_50], 0.0, 1.0)
+
+            raw_records.append(
+                {
+                    "trial_id": f"syllables_{sess_name}_{run_stem}_{tr_i:03d}",
+                    "session_id": sess_name,
+                    "split": base_split,
+                    "text": lbl.lower(),
+                    "phn_ctc": phn_ctc,
+                    "frame_phn": frame_phn,
+                    "ubm_500": seg_500,
+                    "causal_50": seg_50,
+                    "pro_50": pro_seg,
+                    "mel_50": mel_seg,
+                }
+            )
+
+    present_splits = {str(r["split"]) for r in raw_records}
+    if len(raw_records) >= 6 and not {"train", "val", "test"}.issubset(present_splits):
+        n_tot = len(raw_records)
+        i_tr = max(1, int(round(n_tot * 0.70)))
+        i_va = max(i_tr + 1, min(n_tot - 1, i_tr + max(1, int(round(n_tot * 0.15)))))
+        for idx_r, rec_r in enumerate(raw_records):
+            if idx_r < i_tr:
+                rec_r["split"] = "train"
+            elif idx_r < i_va:
+                rec_r["split"] = "val"
+            else:
+                rec_r["split"] = "test"
+
+    train_recs = [r for r in raw_records if r["split"] == "train"]
+    if not train_recs:
+        raise RuntimeError("No train trials parsed for Angrick2025 SyllableRepetition!")
+    rob_scaler = TrainRobustScaler.fit([r["ubm_500"] for r in train_recs])
+    stu_scaler = TrainSplitScaler.fit(np.concatenate([r["causal_50"] for r in train_recs], axis=0))
+
+    buckets: dict[str, list[IEEGSpeechTrial]] = {"train": [], "val": [], "test": []}
+    vocab_set: set[str] = set()
+    for r in raw_records:
+        sp = str(r["split"])
+        vocab_set.add(str(r["text"]))
+        u_norm = rob_scaler.transform_ct(r["ubm_500"]).astype(np.float16)
+        c_norm = stu_scaler.transform(r["causal_50"]).astype(np.float16)
+        m_f16 = r["mel_50"].astype(np.float16) if r["mel_50"] is not None else None
+        buckets[sp].append(
+            IEEGSpeechTrial(
+                trial_id=str(r["trial_id"]),
+                dataset="Angrick2025Real",
+                subject_id="corticom_als01",
+                session_id=str(r["session_id"]),
+                split=sp,
+                text=str(r["text"]),
+                phoneme_ids_ctc=r["phn_ctc"],
+                frame_phn_50hz=r["frame_phn"],
+                ieeg_500hz_f16=u_norm,
+                causal_50hz_f16=c_norm,
+                prosody_50hz=r["pro_50"],
+                mel_norm_50hz_f16=m_f16,
+            )
+        )
+
+    suite = IEEGDatasetSuite(
+        suite_name="angrick_syllables",
+        dataset="Angrick2025Real",
+        subject_id="corticom_als01",
+        n_raw_channels=128,
+        n_causal_channels=int(stu_n4.shape[0]),
+        ubm_channel_positions=ubm_pos,
+        student_coords_n4=stu_n4,
+        channel_valid_mask=valid_ch_accum,
+        train_trials=tuple(buckets["train"]),
+        val_trials=tuple(buckets["val"]),
+        test_trials=tuple(buckets["test"]),
+        lexicon_words=tuple(sorted(vocab_set)),
+    )
+    _save_suite_cache(cache_syl, suite)
+    return suite
+
+
 def _parse_acpc_mm_map(elec_tsv: Path) -> dict[str, tuple[float, float, float]]:
     out: dict[str, tuple[float, float, float]] = {}
     if not elec_tsv.exists():
@@ -1142,6 +1419,8 @@ def _bouchard_syllable_to_arpabet(label: str) -> tuple[str, ...] | None:
         return None
     if clean in BOUCHARD_OFF_DESIGN_ARPABET:
         return BOUCHARD_OFF_DESIGN_ARPABET[clean]
+    if clean in BOUCHARD_VOWEL_ARPABET:
+        return (BOUCHARD_VOWEL_ARPABET[clean],)
     if len(clean) >= 3:
         c_part, v_part = clean[:-2], clean[-2:]
         c_arp = BOUCHARD_CONSONANT_ARPABET.get(c_part)
@@ -1149,6 +1428,19 @@ def _bouchard_syllable_to_arpabet(label: str) -> tuple[str, ...] | None:
         if c_arp is not None and v_arp is not None:
             return (c_arp, v_arp)
     return None
+
+
+def _synthesize_fallback_ecog_grid_mm(n_ecog: int) -> Float32Array:
+    """Fallback 4 mm left-vSMC grid coordinates (mm) if NWB electrode table lacks 3D coordinates."""
+    side = max(1, int(math.ceil(math.sqrt(float(n_ecog)))))
+    half = 0.5 * float(side - 1)
+    xyz_mm = np.zeros((n_ecog, 3), dtype=np.float32)
+    for idx in range(n_ecog):
+        r, col = idx // side, idx % side
+        xyz_mm[idx, 0] = -52.0
+        xyz_mm[idx, 1] = -12.0 + (float(r) - half) * 4.0
+        xyz_mm[idx, 2] = 36.0 + (float(col) - half) * 4.0
+    return xyz_mm
 
 
 def build_or_load_bouchard2013_suites(
@@ -1159,7 +1451,7 @@ def build_or_load_bouchard2013_suites(
     cleanup_raw_nwb: bool = True,
     force_rebuild: bool = False,
 ) -> dict[str, IEEGDatasetSuite]:
-    """Phase 2: Stream & preprocess `Bouchard 2013` (`256-ch` vSMC ECoG English CV Syllables)."""
+    """Phase 2: Stream & preprocess `Bouchard 2013` (`EC2`, `EC9`, `GP31`, `GP33` vSMC ECoG)."""
     cache_root = paths.processed_dir / ("ubm_bouchard2013_smoke" if smoke else "ubm_bouchard2013")
     if not force_rebuild and all(
         (cache_root / sid / "suite_manifest.json").exists() for sid in subjects
@@ -1202,11 +1494,12 @@ def build_or_load_bouchard2013_suites(
             n_va_blk = 1
 
         raw_records: list[dict[str, Any]] = []
-        grid256_names = tuple(f"G{i + 1}" for i in range(256))
-        bip256 = build_seeg_bipolar_pairs(grid256_names)
-        ubm_pos_256 = np.zeros((256, 3), dtype=np.float32)
-        stu_n4_bouch = np.zeros((len(bip256) * 3, 4), dtype=np.float32)
-        ch_valid = np.ones((256,), dtype=np.bool_)
+        n_ecog = 0
+        grid_names: tuple[str, ...] = ()
+        bip_pairs: list[tuple[int, int, str]] = []
+        ubm_pos_subj = np.zeros((0, 3), dtype=np.float32)
+        stu_n4_bouch = np.zeros((0, 4), dtype=np.float32)
+        ch_valid = np.ones((0,), dtype=np.bool_)
         geometry_initialized = False
 
         for blk_idx, (rel_path, dl_url) in enumerate(subj_assets):
@@ -1226,43 +1519,88 @@ def build_or_load_bouchard2013_suites(
                 series = nwb["acquisition/ElectricalSeries"]
                 sfreq = float(series["starting_time"].attrs["rate"])
                 table = nwb["general/extracellular_ephys/electrodes"]
-                rows = np.asarray(series["electrodes"][:], dtype=np.int64)[:256]
-                xyz = np.stack(
-                    [np.asarray(table[ax][:], dtype=np.float32)[rows] for ax in "xyz"], axis=1
-                )
-                bad_flags = np.asarray(table["bad"][:], dtype=np.bool_)[rows]
-                raw_data_tc: Float32Array = np.asarray(
-                    series["data"][:, :256], dtype=np.float32
+                all_rows = np.asarray(series["electrodes"][:], dtype=np.int64).reshape(-1)
+                n_data_cols = int(series["data"].shape[1])
+                n_avail = min(len(all_rows), n_data_cols, 256)
+                if not geometry_initialized:
+                    if n_avail < 2:
+                        raise RuntimeError(
+                            f"Bouchard {sid} block {rel_path} has <2 ECoG channels ({n_avail})."
+                        )
+                    n_ecog = n_avail
+                    grid_names = tuple(f"G{i + 1}" for i in range(n_ecog))
+                    bip_pairs = build_seeg_bipolar_pairs(grid_names)
+                    ubm_pos_subj = np.zeros((n_ecog, 3), dtype=np.float32)
+                    stu_n4_bouch = np.zeros((len(bip_pairs) * 3, 4), dtype=np.float32)
+                    ch_valid = np.ones((n_ecog,), dtype=np.bool_)
+
+                n_take = min(n_ecog, n_avail)
+                rows = all_rows[:n_take]
+                if all(ax in table for ax in ("x", "y", "z")):
+                    xyz_take = np.stack(
+                        [np.asarray(table[ax][:], dtype=np.float32)[rows] for ax in "xyz"],
+                        axis=1,
+                    )
+                else:
+                    xyz_take = np.full((n_take, 3), np.nan, dtype=np.float32)
+                if "bad" in table:
+                    bad_flags = np.asarray(table["bad"][:], dtype=np.bool_)[rows]
+                else:
+                    bad_flags = np.zeros((n_take,), dtype=np.bool_)
+
+                raw_slice: Float32Array = np.asarray(
+                    series["data"][:, :n_take], dtype=np.float32
                 ) * np.float32(1.0e6)
+                if n_take < n_ecog:
+                    raw_data_tc = np.zeros((raw_slice.shape[0], n_ecog), dtype=np.float32)
+                    raw_data_tc[:, :n_take] = raw_slice
+                    ch_valid[n_take:n_ecog] = False
+                else:
+                    raw_data_tc = raw_slice
 
                 trials_grp = nwb["intervals/trials"]
                 conds = [
                     c.decode("utf-8") if isinstance(c, (bytes, bytearray)) else str(c)
                     for c in trials_grp["condition"][:]
                 ]
-                spoken = np.asarray(trials_grp["speak"][:], dtype=np.bool_)
                 starts = np.asarray(trials_grp["start_time"][:], dtype=np.float64)
                 stops = np.asarray(trials_grp["stop_time"][:], dtype=np.float64)
-                cv_trans = np.asarray(trials_grp["cv_transition_time"][:], dtype=np.float64)
+                spoken = (
+                    np.asarray(trials_grp["speak"][:], dtype=np.bool_)
+                    if "speak" in trials_grp
+                    else np.ones((len(starts),), dtype=np.bool_)
+                )
+                cv_trans = (
+                    np.asarray(trials_grp["cv_transition_time"][:], dtype=np.float64)
+                    if "cv_transition_time" in trials_grp
+                    else np.full((len(starts),), np.nan, dtype=np.float64)
+                )
 
             raw_data_tc = np.nan_to_num(
                 raw_data_tc, nan=0.0, posinf=0.0, neginf=0.0
             ).astype(np.float32, copy=False)
-            for c_i in range(min(256, len(bad_flags))):
+            for c_i in range(min(n_ecog, len(bad_flags))):
                 if bad_flags[c_i]:
                     raw_data_tc[:, c_i] = 0.0
                     ch_valid[c_i] = False
 
             if not geometry_initialized:
+                xyz = np.full((n_ecog, 3), np.nan, dtype=np.float32)
+                xyz[:n_take] = xyz_take
                 finite_xyz = np.isfinite(xyz).all(axis=1)
-                xyz_clean = np.where(finite_xyz[:, None], xyz, 0.0).astype(np.float32)
-                ubm_pos_256 = (xyz_clean * UBM_POSITION_FACTOR_MM_TO_SCALED_M).astype(np.float32)
-                stu_n4_bouch = _build_bipolar_coords_from_xyz_mm(xyz_clean, bip256)
+                if bool(np.any(finite_xyz)):
+                    xyz_clean = np.where(finite_xyz[:, None], xyz, 0.0).astype(np.float32)
+                    if float(np.ptp(xyz_clean)) < 1.0e-4:
+                        xyz_clean = _synthesize_fallback_ecog_grid_mm(n_ecog)
+                else:
+                    xyz_clean = _synthesize_fallback_ecog_grid_mm(n_ecog)
+                ubm_pos_subj = (xyz_clean * UBM_POSITION_FACTOR_MM_TO_SCALED_M).astype(np.float32)
+                stu_n4_bouch = _build_bipolar_coords_from_xyz_mm(xyz_clean, bip_pairs)
                 geometry_initialized = True
 
             ubm_500_blk = causal_preprocess_ubm_500hz_unscaled(raw_data_tc.T, sfreq)
             dsp_ext = CausalIEEGExtractor(
-                grid256_names,
+                grid_names,
                 cfg=CausalIEEGConfig(srate_hz=sfreq, target_fps_hz=50.0, line_freq_hz=60.0),
             )
             causal_50_blk = _process_ieeg_streaming_chunks(dsp_ext, raw_data_tc)
@@ -1327,6 +1665,8 @@ def build_or_load_bouchard2013_suites(
                 local_nwb.unlink(missing_ok=True)
 
         tr_only = [r for r in raw_records if r["split"] == "train"]
+        if not tr_only:
+            raise RuntimeError(f"No train trials parsed for Bouchard2013 {sid}!")
         rob_sc = TrainRobustScaler.fit([r["ubm_500"] for r in tr_only])
         stu_sc = TrainSplitScaler.fit(np.concatenate([r["causal_50"] for r in tr_only], axis=0))
 
@@ -1357,9 +1697,9 @@ def build_or_load_bouchard2013_suites(
             suite_name=f"bouchard_{sid}",
             dataset="Bouchard2013Functional",
             subject_id=sid,
-            n_raw_channels=256,
+            n_raw_channels=n_ecog,
             n_causal_channels=int(stu_n4_bouch.shape[0]),
-            ubm_channel_positions=ubm_pos_256,
+            ubm_channel_positions=ubm_pos_subj,
             student_coords_n4=stu_n4_bouch,
             channel_valid_mask=ch_valid,
             train_trials=tuple(buckets["train"]),
@@ -1370,3 +1710,202 @@ def build_or_load_bouchard2013_suites(
         _save_suite_cache(s_cache, suite)
         suites[sid] = suite
     return suites
+
+
+def _select_spatial_pitch_raw_indices(
+    n_raw: int,
+    ubm_pos: Float32Array,
+    grid_stride: int,
+) -> Int64Array:
+    """Deterministic 2D physical electrode contact indices for `4 mm -> 8 mm -> 12 mm` stride."""
+    if n_raw == 256:
+        # Bouchard 16x16 high-density 4 mm vSMC ECoG grid: 256 -> 64 -> 36
+        keep = [
+            c
+            for c in range(256)
+            if ((c // 16) % grid_stride == 0) and ((c % 16) % grid_stride == 0)
+        ]
+        return np.asarray(keep, dtype=np.int64)
+    if n_raw == 128:
+        # Angrick 2 x (8x8) CortiCom 4 mm ECoG grids: 128 -> 32 -> 18
+        keep = [
+            c
+            for c in range(128)
+            if (((c % 64) // 8) % grid_stride == 0) and (((c % 64) % 8) % grid_stride == 0)
+        ]
+        return np.asarray(keep, dtype=np.int64)
+    if n_raw == 64:
+        # Single 8x8 ECoG grid: 64 -> 16 -> 9
+        keep = [
+            c for c in range(64) if ((c // 8) % grid_stride == 0) and ((c % 8) % grid_stride == 0)
+        ]
+        return np.asarray(keep, dtype=np.int64)
+
+    # Generic fallback: rank-quantize 2 highest-variance cortical plane axes onto 2D grid
+    finite_pos = np.nan_to_num(ubm_pos, nan=0.0, posinf=0.0, neginf=0.0)
+    stds = np.std(finite_pos, axis=0)
+    if float(np.max(stds)) > 1.0e-7 and n_raw >= 4:
+        top2 = np.argsort(stds)[-2:]
+        ax_r, ax_c = int(min(top2[0], top2[1])), int(max(top2[0], top2[1]))
+        side = max(2, int(round(math.sqrt(float(n_raw)))))
+        order_r = np.argsort(finite_pos[:, ax_r], kind="mergesort")
+        rank_r = np.empty((n_raw,), dtype=np.int64)
+        rank_r[order_r] = (np.arange(n_raw, dtype=np.int64) * side) // max(1, n_raw)
+        order_c = np.argsort(finite_pos[:, ax_c], kind="mergesort")
+        rank_c = np.empty((n_raw,), dtype=np.int64)
+        rank_c[order_c] = (np.arange(n_raw, dtype=np.int64) * side) // max(1, n_raw)
+        keep_2d = [
+            c
+            for c in range(n_raw)
+            if (int(rank_r[c]) % grid_stride == 0) and (int(rank_c[c]) % grid_stride == 0)
+        ]
+        if len(keep_2d) >= 2:
+            return np.asarray(keep_2d, dtype=np.int64)
+
+    step_1d = max(1, grid_stride * grid_stride)
+    fallback = np.arange(0, n_raw, step_1d, dtype=np.int64)
+    if len(fallback) < 2 and n_raw >= 2:
+        fallback = np.asarray([0, n_raw - 1], dtype=np.int64)
+    return fallback
+
+
+def _select_spatial_pitch_causal_feature_indices(
+    n_raw: int,
+    n_causal: int,
+    raw_keep_idx: Int64Array,
+    ubm_pos: Float32Array,
+    stu_coords_n4: Float32Array,
+) -> Int64Array:
+    """Map subsampled raw contacts to exact `[HG_low, HG_high, LMP]` causal feature indices."""
+    if n_causal % 3 == 0 and n_causal >= 3:
+        n_bip = n_causal // 3
+        is_block_major = bool(
+            np.allclose(stu_coords_n4[:n_bip, 3], 0.0, atol=1.0e-3)
+            and np.allclose(stu_coords_n4[n_bip : 2 * n_bip, 3], 1.0, atol=1.0e-3)
+            and np.allclose(stu_coords_n4[2 * n_bip :, 3], 2.0, atol=1.0e-3)
+        )
+
+        if n_raw == 256 and n_bip == 255:
+            # Bouchard single shaft G1..G256 -> 255 adjacent bipolar pairs (0..254)
+            bip_keep = np.unique(np.minimum(raw_keep_idx, 254))
+        elif n_raw == 128 and n_bip == 126:
+            # Angrick two 8x8 shafts GA1..GA64 (0..62) & GB1..GB64 (63..125)
+            mapped = [
+                min(int(c), 62) if int(c) < 64 else (63 + min(int(c) - 64, 62))
+                for c in raw_keep_idx
+            ]
+            bip_keep = np.unique(np.asarray(mapped, dtype=np.int64))
+        elif n_bip == n_raw:
+            bip_keep = np.unique(raw_keep_idx)
+        elif n_bip == n_raw - 1:
+            bip_keep = np.unique(np.minimum(raw_keep_idx, n_bip - 1))
+        else:
+            # General 3D coordinate nearest-bipolar matching without duplicate assignment
+            bip_xyz = (
+                stu_coords_n4[:n_bip, :3]
+                if is_block_major
+                else stu_coords_n4[0 : 3 * n_bip : 3, :3]
+            )
+            raw_mm = ubm_pos[raw_keep_idx] / float(UBM_POSITION_FACTOR_MM_TO_SCALED_M)
+            raw_xyz_n = np.clip(raw_mm / 75.0, -1.25, 1.25).astype(np.float32)
+            chosen: list[int] = []
+            used: set[int] = set()
+            for pt in raw_xyz_n:
+                dists = np.sum((bip_xyz - pt[None, :]) ** 2, axis=1)
+                for cand in np.argsort(dists, kind="mergesort"):
+                    ci = int(cand)
+                    if ci not in used:
+                        used.add(ci)
+                        chosen.append(ci)
+                        break
+            if not chosen:
+                chosen = [0]
+            bip_keep = np.asarray(sorted(chosen), dtype=np.int64)
+
+        if is_block_major:
+            return np.concatenate([bip_keep, n_bip + bip_keep, 2 * n_bip + bip_keep]).astype(
+                np.int64
+            )
+        return np.sort(
+            np.concatenate([3 * bip_keep, 3 * bip_keep + 1, 3 * bip_keep + 2])
+        ).astype(np.int64)
+
+    n_target = max(1, min(n_causal, len(raw_keep_idx)))
+    return np.unique(np.linspace(0, n_causal - 1, num=n_target, dtype=np.int64))
+
+
+def subsample_ieeg_suite_spatial_pitch(
+    suite: IEEGDatasetSuite,
+    grid_stride: int,
+) -> IEEGDatasetSuite:
+    """Subsample an `IEEGDatasetSuite` onto `4 mm / 8 mm / 12 mm` (`grid_stride in {1, 2, 3}`).
+
+    Slices pre-standardized `train / val / test` trials deterministically without refitting any
+    statistics on `val` or `test` (`0.0` cross-split leakage) and preserves exact alignment
+    between `student_coords_n4` (`(C_sub, 4)`) and `causal_50hz_f16` (`(T_50, C_sub)`).
+    """
+    if grid_stride not in (1, 2, 3):
+        raise ValueError(f"grid_stride must be in (1, 2, 3), got {grid_stride}.")
+    if grid_stride == 1:
+        return suite
+
+    raw_keep_idx = _select_spatial_pitch_raw_indices(
+        suite.n_raw_channels, suite.ubm_channel_positions, grid_stride
+    )
+    feat_keep_idx = _select_spatial_pitch_causal_feature_indices(
+        suite.n_raw_channels,
+        suite.n_causal_channels,
+        raw_keep_idx,
+        suite.ubm_channel_positions,
+        suite.student_coords_n4,
+    )
+
+    ubm_pos_sub = np.ascontiguousarray(suite.ubm_channel_positions[raw_keep_idx], dtype=np.float32)
+    ch_valid_sub = np.ascontiguousarray(suite.channel_valid_mask[raw_keep_idx], dtype=np.bool_)
+    stu_coords_sub = np.ascontiguousarray(
+        suite.student_coords_n4[feat_keep_idx], dtype=np.float32
+    )
+
+    def _slice_trials(trials: tuple[IEEGSpeechTrial, ...]) -> tuple[IEEGSpeechTrial, ...]:
+        out: list[IEEGSpeechTrial] = []
+        for tr in trials:
+            out.append(
+                IEEGSpeechTrial(
+                    trial_id=tr.trial_id,
+                    dataset=tr.dataset,
+                    subject_id=tr.subject_id,
+                    session_id=tr.session_id,
+                    split=tr.split,
+                    text=tr.text,
+                    phoneme_ids_ctc=tr.phoneme_ids_ctc,
+                    frame_phn_50hz=tr.frame_phn_50hz,
+                    ieeg_500hz_f16=np.ascontiguousarray(
+                        tr.ieeg_500hz_f16[raw_keep_idx, :], dtype=np.float16
+                    ),
+                    causal_50hz_f16=np.ascontiguousarray(
+                        tr.causal_50hz_f16[:, feat_keep_idx], dtype=np.float16
+                    ),
+                    prosody_50hz=tr.prosody_50hz,
+                    mel_norm_50hz_f16=tr.mel_norm_50hz_f16,
+                    cv_transition_frame_50hz=tr.cv_transition_frame_50hz,
+                )
+            )
+        return tuple(out)
+
+    pitch_mm = 4 * grid_stride
+    return IEEGDatasetSuite(
+        suite_name=f"{suite.suite_name}_pitch{pitch_mm}mm",
+        dataset=suite.dataset,
+        subject_id=suite.subject_id,
+        n_raw_channels=int(len(raw_keep_idx)),
+        n_causal_channels=int(len(feat_keep_idx)),
+        ubm_channel_positions=ubm_pos_sub,
+        student_coords_n4=stu_coords_sub,
+        channel_valid_mask=ch_valid_sub,
+        train_trials=_slice_trials(suite.train_trials),
+        val_trials=_slice_trials(suite.val_trials),
+        test_trials=_slice_trials(suite.test_trials),
+        drift_calib_trials=_slice_trials(suite.drift_calib_trials),
+        drift_eval_trials=_slice_trials(suite.drift_eval_trials),
+        lexicon_words=suite.lexicon_words,
+    )
