@@ -30,6 +30,7 @@
           <a class="link-pill" href="https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v5-Clinical-iEEG" target="_blank" rel="noopener">🤗 Clinical iEEG Weights</a>
           <a class="link-pill" href="https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v5" target="_blank" rel="noopener">🤗 v5 100h Weights</a>
           <a class="link-pill" href="https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v6-v7" target="_blank" rel="noopener">🤗 v6-v7 Weights</a>
+          <a class="link-pill" href="https://github.com/INNVATION1/NeuroFlow-Voice/blob/main/10_V5_1_TimeDecoupled_MultiCohort_iEEG_Report.md" target="_blank" rel="noopener">📄 10 v5.1 Whitepaper</a>
           <a class="link-pill" href="https://github.com/INNVATION1/NeuroFlow-Voice" target="_blank" rel="noopener">🐙 GitHub Repo</a>
           <a class="link-pill" href="https://innvation1.github.io/NeuroFlow-Voice/#v5-ubm-ieeg-demo" target="_blank" rel="noopener">🎧 Audio Showcase</a>
         </div>
@@ -45,8 +46,8 @@
           <div class="kpi-label">T15 Whisper WER (9.98%) · Clinical ECoG UBM-KD Gain (-12.0 pp WER)</div>
         </div>
         <div class="kpi">
-          <div class="kpi-val">14.5 MB · 0.0 ms</div>
-          <div class="kpi-label">Q8 Causal iEEG Student (3.6× smaller · 0.000000 Future Leak)</div>
+          <div class="kpi-val">13.9 MB · 0.0 ms</div>
+          <div class="kpi-label">Q8 Causal iEEG Student (3.61× smaller · 2.7–3.3 ms CPU · 0.0 Leak)</div>
         </div>
         <div class="kpi">
           <div class="kpi-val amber">50 FPS 3D MNI</div>
@@ -585,7 +586,7 @@
             </tbody>
           </table>
           <div class="note-box">
-            <strong>Strict License &amp; Lookahead Isolation:</strong> Meta <code>Universal Brain</code> (<code>CC BY-NC 4.0</code>, <code>≥ 500 ms</code> chunks) runs strictly offline on <code>train</code> ONLY; pure-MIT <code>CausalDistilledIEEGStudent</code> Q8 ONNX (<code>14.5 MB</code>) runs at <code>0.0 ms</code> lookahead.
+            <strong>Strict License &amp; Lookahead Isolation:</strong> Meta <code>Universal Brain</code> (<code>CC BY-NC 4.0</code>, <code>≥ 500 ms</code> chunks) runs strictly offline on <code>train</code> ONLY; pure-MIT <code>CausalDistilledIEEGStudent</code> Q8 ONNX (<code>13.87–13.91 MB</code>) runs at <code>0.0 ms</code> lookahead.
             <a href="https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v5-Clinical-iEEG" target="_blank" rel="noopener"><code>TYTYZhu/NeuroFlow-Voice-v5-Clinical-iEEG</code></a>.
           </div>
         </div>
@@ -702,8 +703,8 @@
             <tbody>
               <tr>
                 <td><code>*_student_q8.onnx</code> (Clinical iEEG v5.1)</td>
-                <td class="num">14.50 MB</td>
-                <td class="hi">3.62× smaller · 0.000000 Future Leak</td>
+                <td class="num">13.87–13.91 MB</td>
+                <td class="hi">3.61× smaller · 2.7–3.3 ms CPU P50 · 0.000000 Leak</td>
               </tr>
               <tr>
                 <td><code>meanflow_step_q8.onnx</code> (Unified 1S/2S)</td>

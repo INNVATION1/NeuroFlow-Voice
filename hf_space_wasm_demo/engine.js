@@ -700,19 +700,19 @@ export function buildEmbeddedV1ClinicalFallbackManifest() {
       m3_q8_parity: [
         {
           model: "angrick_50words_student_q8.onnx (378D -> 384D)",
-          fp32_mb: "52.52 MB",
-          q8_mb: "14.50 MB (3.62×)",
-          cpu_p50_ms: "6.54 ms (FP32) / ~4.9 ms (Q8)",
+          fp32_mb: "50.13 MB",
+          q8_mb: "13.87 MB (3.61×)",
+          cpu_p50_ms: "6.32 ms (FP32) / 2.74 ms (Q8)",
           future_leak: "0.000000",
-          parity_delta: "Gate ≤ 0.50 pp PER/WER",
+          parity_delta: "ΔPER -0.08 pp · ΔWER +0.34 pp (PASS)",
         },
         {
           model: "bouchard_EC2_student_q8.onnx (765D -> 384D)",
-          fp32_mb: "52.52 MB",
-          q8_mb: "14.50 MB (3.62×)",
-          cpu_p50_ms: "7.12 ms (FP32) / ~5.3 ms (Q8)",
+          fp32_mb: "50.17 MB",
+          q8_mb: "13.91 MB (3.61×)",
+          cpu_p50_ms: "6.86 ms (FP32) / 3.34 ms (Q8)",
           future_leak: "0.000000",
-          parity_delta: "Gate ≤ 0.50 pp PER/WER",
+          parity_delta: "ΔPER +0.13 pp · ΔWER 0.00 pp (PASS)",
         },
         {
           model: "meanflow_step_q8.onnx + vocos_backbone_q8.onnx (Shared v5)",

@@ -170,12 +170,14 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 .venv/bin/python scripts/download_v7_inner_datasets.py --target-root /path/to/kunz_2025_inner_speech
 .venv/bin/python scripts/run_v7_inner_speech_and_privacy.py --inner-root /path/to/kunz_2025_inner_speech
 
-# [v5 × Universal Brain Clinical iEEG] 方式 1：从 Hugging Face Hub 直接拉取因果蒸馏学生权重 (.pt + .onnx) 与评测报告
+# [v5 / v5.1 × Universal Brain Clinical iEEG] 方式 1：从 Hugging Face Hub 直接拉取 v1 + v5.1 因果蒸馏学生权重 (.pt + FP32/Q8 .onnx)、消融报告与可选 WASM Web 资产包
 .venv/bin/python scripts/download_v5_ubm_ieeg_weights.py --suite all --include-reports
+.venv/bin/python scripts/download_v5_ubm_ieeg_weights.py --version v51 --suite all --include-reports --include-onnx-web
 
-# [v5 × Universal Brain Clinical iEEG] 方式 2：冻结复用 v5 100h 声学底座 + 隔离 .venv_ubm 教师微调与 0.0 ms 因果蒸馏重训
+# [v5 / v5.1 × Universal Brain Clinical iEEG] 方式 2：冻结复用 v5 100h 声学底座 + 隔离 .venv_ubm 教师微调与 0.0 ms 因果蒸馏 / v5.1 四阶段消融重训
 .venv/bin/python scripts/download_v5_pretrained_weights.py --anchor prior_only
 .venv/bin/python scripts/run_v5_ubm_ieeg.py --phase all --ubm-python /path/to/.venv_ubm/bin/python
+.venv/bin/python scripts/run_v51_sprint.py --stage all --ubm-python /path/to/.venv_ubm/bin/python
 ```
 
 ---

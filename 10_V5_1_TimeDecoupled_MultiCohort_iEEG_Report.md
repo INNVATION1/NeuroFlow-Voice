@@ -236,8 +236,11 @@ flowchart LR
 ### 6.3 一键本地冒烟与云端全量复现命令
 
 ```bash
-# 1. 本地 CPU 全流程 4 阶段冒烟验证（< 30 秒，零外网数据依赖）
+# 0. 从 Hugging Face Hub 一键拉取开源 v5.1 胜出检查点、FP32/Q8 ONNX、四阶段审计 JSON 与浏览器 WASM onnx_web/ 资产包
 cd Project_NeuroFlow_Voice
+./.venv/bin/python scripts/download_v5_ubm_ieeg_weights.py --version v51 --suite all --include-reports --include-onnx-web
+
+# 1. 本地 CPU 全流程 4 阶段冒烟验证（< 30 秒，零外网数据依赖）
 ./.venv/bin/python scripts/run_v51_sprint.py --stage all --smoke --no-resume
 
 # 2. 本地零数据单元测试（44/44）、静态类型（mypy --strict）与隐私门禁

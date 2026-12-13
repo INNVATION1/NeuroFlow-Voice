@@ -1043,12 +1043,12 @@ cd NeuroFlow-Voice
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -e ".[dev]"
 
-# 1. 运行 v5 + Clinical iEEG + v6/v7 零数据严格因果、零泄露与精神密码门锁单测（无需 GPU）
-.venv/bin/pytest -v tests/test_f9_v5_plan_a.py tests/test_f12_ubm_ieeg_bridge.py tests/test_f10_v6_expressive_and_selfheal.py tests/test_f11_v7_inner_and_privacy_gate.py
+# 1. 运行 v5 + Clinical iEEG (v1/v5.1) + v6/v7 零数据严格因果、零泄露与精神密码门锁单测（无需 GPU）
+.venv/bin/pytest -v tests/test_f9_v5_plan_a.py tests/test_f12_ubm_ieeg_bridge.py tests/test_f13_v51_scaling_and_ablation.py tests/test_f10_v6_expressive_and_selfheal.py tests/test_f11_v7_inner_and_privacy_gate.py
 
-# 2. 从 Hugging Face Hub 一键拉取 v5 100h 声学底座 + 临床 iEEG 因果蒸馏学生权重 (.pt + 单核 CPU .onnx)
+# 2. 从 Hugging Face Hub 一键拉取 v5 100h 声学底座 + v1/v5.1 临床 iEEG 因果蒸馏学生权重 (.pt + FP32/Q8 .onnx + JSON 报告 + 可选 onnx_web/)
 .venv/bin/python scripts/download_v5_pretrained_weights.py --anchor prior_only
-.venv/bin/python scripts/download_v5_ubm_ieeg_weights.py --suite all --include-reports
+.venv/bin/python scripts/download_v5_ubm_ieeg_weights.py --suite all --include-reports --include-onnx-web
 
 # 3. （可选）拉取 v6/v7 边界探索归档权重与音频样本 (TYTYZhu/NeuroFlow-Voice-v6-v7)
 .venv/bin/python -c "from huggingface_hub import snapshot_download; snapshot_download('TYTYZhu/NeuroFlow-Voice-v6-v7', local_dir='outputs/hf_v6_v7')"</pre>

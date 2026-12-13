@@ -520,3 +520,110 @@ def test_angrick_syllables_builder_and_bouchard_4subject_incremental_cache(
     assert suites_4["EC9"].n_causal_channels == 3 * 127
     assert suites_4["GP33"].n_raw_channels == 256
     assert suites_4["GP33"].n_causal_channels == 3 * 255
+
+
+def test_v51_clinical_ieeg_hf_weight_and_onnx_web_downloader(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import importlib.util
+
+    dl_py = (
+        Path(__file__).resolve().parents[1] / "scripts" / "download_v5_ubm_ieeg_weights.py"
+    )
+    spec = importlib.util.spec_from_file_location("_dl_v51_ubm_ieeg", dl_py)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    # 1. Strict backward compatibility when `version` is omitted (defaults to v1)
+    v1_all = mod.resolve_clinical_ieeg_files("all", include_onnx=True, include_reports=True)
+    assert len(v1_all) == 4 + 4 + 5
+
+    # 2. Full v5.1 + onnx_web resolution (5 ckpts + 12 ONNX + 6 reports + 39 onnx_web = 62 files)
+    v51_all = mod.resolve_clinical_ieeg_files(
+        "all",
+        include_onnx=True,
+        include_reports=True,
+        version="v51",
+        include_onnx_web=True,
+    )
+    assert len(v51_all) == 5 + 12 + 6 + 39
+    assert len(set(v51_all)) == len(v51_all)
+    assert "v51/checkpoints/angrick_50words_winning_student.pt" in v51_all
+    assert "v51/checkpoints/best_multicohort_12brain_student.pt" in v51_all
+    assert "v51/onnx/bouchard_EC2_student_q8.onnx" in v51_all
+    assert "v51/reports/v51_master_audit_report.json" in v51_all
+    assert "onnx_web/v51_web_manifest.json" in v51_all
+    assert "onnx_web/trials/angrick_50words/als_t07_scratch.f16.bin" in v51_all
+
+    # 3. `version="both"` combines v1 (13) + v5.1 (23) cleanly + alias support (`angrick_ngsls`)
+    both_all = mod.resolve_clinical_ieeg_files(
+        "all", include_onnx=True, include_reports=True, version="both"
+    )
+    assert len(both_all) == 13 + 23
+    ngsls_both = mod.resolve_clinical_ieeg_files(
+        "angrick_ngsls", include_onnx=True, include_reports=False, version="both"
+    )
+    assert ngsls_both == [
+        "checkpoints/angrick_NGSLSWordReading/best_causal_distilled_student.pt",
+        "onnx/angrick_NGSLSWordReading/causal_distilled_student.onnx",
+        "v51/checkpoints/angrick_ngsls_winning_student.pt",
+        "v51/onnx/angrick_ngsls_student_fp32.onnx",
+        "v51/onnx/angrick_ngsls_student_q8.onnx",
+    ]
+
+    # 4. Verify local `StoragePaths` mapping & offline mocked download roundtrip
+    store_root = tmp_path / "nf_dl_store"
+    paths = StoragePaths.resolve(storage_root=store_root).ensure_dirs()
+    assert mod.resolve_local_artifact_path(
+        paths, "v51/checkpoints/angrick_50words_winning_student.pt"
+    ) == (paths.checkpoints_dir / "v51_ubm_sprint" / "angrick_50words_winning_student.pt")
+    assert mod.resolve_local_artifact_path(
+        paths, "v51/onnx/angrick_50words_student_q8.onnx"
+    ) == (paths.models_dir / "onnx_v51_ubm_sprint" / "angrick_50words_student_q8.onnx")
+    assert mod.resolve_local_artifact_path(
+        paths, "v51/reports/v51_master_audit_report.json"
+    ) == (paths.outputs_dir / "v51_ubm_sprint" / "v51_master_audit_report.json")
+    assert mod.resolve_local_artifact_path(paths, "onnx_web/v51_web_manifest.json") == (
+        paths.outputs_dir / "v51_ubm_sprint" / "onnx_web" / "v51_web_manifest.json"
+    )
+
+    hub_calls: list[str] = []
+
+    def _fake_hf_download(
+        repo_id: str,
+        filename: str,
+        repo_type: str,
+        revision: str,
+        cache_dir: str,
+    ) -> str:
+        _ = (repo_id, repo_type, revision)
+        hub_calls.append(filename)
+        src = Path(cache_dir) / "_mock_blob" / filename
+        src.parent.mkdir(parents=True, exist_ok=True)
+        src.write_bytes(b"mock-v51-artifact")
+        return str(src)
+
+    monkeypatch.setattr(mod, "hf_hub_download", _fake_hf_download)
+    saved = mod.download_clinical_ieeg_weights(
+        suite="multicohort_12brain",
+        include_onnx=False,
+        include_reports=True,
+        version="v51",
+        include_onnx_web=False,
+        storage_root=store_root,
+    )
+    assert len(saved) == 1 + 6
+    assert all(p.exists() and p.stat().st_size > 0 for p in saved)
+    # Second call with `force=False` skips network download
+    saved_cached = mod.download_clinical_ieeg_weights(
+        suite="multicohort_12brain",
+        include_onnx=False,
+        include_reports=True,
+        version="v51",
+        include_onnx_web=False,
+        storage_root=store_root,
+    )
+    assert saved_cached == saved
+    assert len(hub_calls) == 7
+
