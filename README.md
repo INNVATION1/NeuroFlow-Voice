@@ -1,5 +1,6 @@
 # NeuroFlow-Voice：多头因果神经编码 × 被试无关 `SAPPI` × 真人多说话人 `1-Step MeanFlow` 实时脑机语音合成系统
 
+![Milestone: v5.1.0 Sealed](https://img.shields.io/badge/Milestone-v5.1.0%20Sealed-0f766e)
 ![Python 3.10+](https://img.shields.io/badge/Python-3.10%20--%203.12-3776AB?logo=python&logoColor=white)
 ![Architecture: SAPPI + 2-Step MeanFlow](https://img.shields.io/badge/GenAI-1%2F2--Step%20MeanFlow%20(Vocos%20%2B%20Mimi)-8A2BE2)
 ![Causality: 0.0ms Lookahead](https://img.shields.io/badge/Streaming-Zero%20Future%20Leakage%20(%3C34ms%20S1)-success)
@@ -7,6 +8,13 @@
 [![Hugging Face Clinical iEEG](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-v5--Clinical--iEEG-f59e0b)](https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v5-Clinical-iEEG)
 [![Hugging Face v6/v7](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-TYTYZhu%2FNeuroFlow--Voice--v6--v7-FFD21E)](https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v6-v7)
 [![Live HF Space](https://img.shields.io/badge/%F0%9F%A7%A0%20Live%20Inference-HF%20Space%20WASM%20Demo-10b981)](https://huggingface.co/spaces/TYTYZhu/NeuroFlow-Voice-v5-Demo)
+
+> [!IMPORTANT]
+> **📌 `v5.1.0` 正式封版声明（Milestone Sealed & Open-Data Boundary）**：
+> 本项目现秉持工程克制正式封版于 **`v5.1.0`（Milestone Sealed）**。在当前全球开源脑电语料的客观边界内，两条核心技术轨道均已完成闭环收敛与全链路可追溯交付：
+> * **皮层内微电极连续句轨道（`T15` 45-Session 开放连续句）**：收敛于 **`6.03% Text WER / 9.98% Whisper WER`**（`Mode S2`）与 **`33.62 ms`** 零语言模型帧同步流（`Mode S1-Dense`），配套 `160` 说话人 `LibriTTS-R 100h` `2-Step MeanFlow` 永久冻结声学底座；
+> * **临床跨患者颅内脑电轨道（`v5 × Universal Brain` + `v5.1`，15 脑 `ECoG / 3D-sEEG`）**：完整确立离线脑基座 `0.0 ms` 因果知识蒸馏、15 脑 `3D-MNI` 空间核 **`5.4 s`** 跨模态少样本配准、`12 mm (18-ch)` 稀疏电极 **`+35.59 pp`** 基础模型空间补偿、**`$0.00` 服务器成本 `13.9 MB` `INT8 Q8` 三模态浏览器 WASM 实时推理空间**，以及诚实的物理空间混叠与量化敏感边界防护栏。
+> * **为何在此正式封版而非强推 `v5.2` 微补丁？** 目前全球公开可获取的临床 `ECoG / sEEG` 语音生成数据集均仅为 **短时孤立单字 / 音节会话（`15–60 min`）**，尚无任何多小时级公开英文连续自然句临床 `ECoG` 语料。我们拒绝通过人工拼接孤立单字伪造“连续句基准”或堆砌边际微调补丁，故将工程正式封版于 **`v5.1.0`**；未来 `v6+` 临床连续句迭代将以学界公开多小时级临床连续句 `iEEG` 数据集（**`>= 3–5 h`** 配对神经-音频/文本）为客观重启触发条件。
 
 本项目是独立自完备的实时流式脑机语音合成基础架构工程，配套完整技术白皮书与开源模型权重：
 * 📐 架构与数学设计说明书：[00_Architecture_Spec.md](./00_Architecture_Spec.md)
