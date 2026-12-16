@@ -45,7 +45,11 @@ from torch import nn
 
 from neuroflow.acoustic_prior import PretrainedAudioPriorBundle
 from neuroflow.config import StoragePaths
-from neuroflow.dsp import TrainSplitScaler, build_seeg_bipolar_pairs
+from neuroflow.dsp import (
+    TrainSplitScaler,
+    build_ecog_2d_grid_bipolar_pairs,
+    build_seeg_bipolar_pairs,
+)
 from neuroflow.eval import (
     DualASREvaluator,
     high_frequency_flux_sharpness,
@@ -77,6 +81,10 @@ from neuroflow.ubm_ieeg.causal_distill_student import (
     StatefulONNXCausalIEEGStudent,
     compute_causal_distillation_loss,
 )
+from neuroflow.ubm_ieeg.causal_gru_baseline import (
+    CausalGRUBaselineConfig,
+    CausalGRUCTCIeegBaseline,
+)
 from neuroflow.ubm_ieeg.datasets_ieeg import (
     ALL_DUTCH_IDS,
     DUTCH_HELDOUT_IDS,
@@ -93,6 +101,7 @@ from neuroflow.ubm_ieeg.datasets_ieeg import (
     build_or_load_dutch10_v5_suites,
     english_text_to_b2t_phonemes,
     subsample_ieeg_suite_spatial_pitch,
+    upgrade_suite_to_physical_2d_bipolar,
 )
 from neuroflow.ubm_ieeg.mel_forced_align import (
     quantize_student_onnx_int8,
@@ -109,6 +118,15 @@ from neuroflow.ubm_ieeg.pipeline_runner import (
     synthesize_and_score_predictions,
 )
 from neuroflow.ubm_ieeg.ubm_bridge_models import logits_and_prosody_to_sappi_50hz
+from neuroflow.ubm_ieeg.v51_stats_and_diagnostics import (
+    aggregate_multiseed_metrics,
+    bootstrap_confidence_interval,
+    calibrate_ctc_blank_bias_on_val,
+    compute_prediction_diversity_diagnostics,
+    ctc_greedy_decode_with_blank_bias,
+    estimate_blind_cv_boundary_50hz,
+    paired_permutation_pvalue,
+)
 from neuroflow.v5_plan_a.intelligibility_loss import MelPhonemeIntelligibilityHead
 from neuroflow.vocoder import (
     SAMPLES_PER_50HZ_FRAME,
@@ -118,6 +136,22 @@ from neuroflow.vocoder import (
 
 Float32Array = npt.NDArray[np.float32]
 Int64Array = npt.NDArray[np.int64]
+
+V511_PROTOCOL_VERSION: str = "v5.1.1-plan-b"
+DEFAULT_PLAN_B_SEEDS: tuple[int, ...] = (42, 2026, 7, 1337, 99)
+SMOKE_PLAN_B_SEEDS: tuple[int, ...] = (42, 2026)
+STAT_BOOTSTRAP_RESAMPLES: int = 10_000
+PRIMARY_MULTISEED_KEYS: tuple[str, ...] = (
+    "raw_per",
+    "blank_calibrated_per",
+    "decoded_text_wer",
+    "blind_cv_boundary_mae_ms",
+    "cv_boundary_mae_ms",
+    "active_frame_phn_acc",
+    "vad_auroc",
+    "energy_pearson_r",
+    "val_selection_score",
+)
 
 M1_CANONICAL_SUITES: tuple[str, ...] = (
     "bouchard_GP31",
@@ -157,18 +191,19 @@ class V51SprintSchedule:
     max_synth_utts: int = 24
     noise_scale: float = 0.15
     seed: int = 42
+    seeds: tuple[int, ...] = DEFAULT_PLAN_B_SEEDS
 
     @classmethod
     def for_smoke(cls) -> V51SprintSchedule:
         """Fast deterministic CPU/CI smoke schedule completing `--stage all` in `< 60 s`."""
         return cls(
-            m1_student_steps=16,
-            m2_multicohort_steps=20,
-            m2_cotrain_ngsls_steps=16,
-            m2_spatial_steps=14,
-            m2_scratch_target_10_steps=10,
-            m2_scratch_target_25_steps=12,
-            calib_steps=8,
+            m1_student_steps=12,
+            m2_multicohort_steps=14,
+            m2_cotrain_ngsls_steps=12,
+            m2_spatial_steps=10,
+            m2_scratch_target_10_steps=8,
+            m2_scratch_target_25_steps=10,
+            calib_steps=6,
             ubm_probe_steps=3,
             ubm_lora_steps=3,
             ubm_heldin_probe_steps=2,
@@ -181,7 +216,32 @@ class V51SprintSchedule:
             max_synth_utts=2,
             noise_scale=0.10,
             seed=42,
+            seeds=SMOKE_PLAN_B_SEEDS,
         )
+
+
+def _effective_seeds(sched: V51SprintSchedule) -> tuple[int, ...]:
+    return tuple(int(s) for s in sched.seeds) if sched.seeds else (int(sched.seed),)
+
+
+def _gru_cfg_for_mode(in_channels: int, *, smoke: bool) -> CausalGRUBaselineConfig:
+    if smoke:
+        return CausalGRUBaselineConfig(
+            in_channels=in_channels,
+            hidden_dim=64,
+            num_layers=2,
+            conv_kernel=3,
+            dropout=0.0,
+            channel_drop_prob=0.0,
+        )
+    return CausalGRUBaselineConfig(
+        in_channels=in_channels,
+        hidden_dim=256,
+        num_layers=2,
+        conv_kernel=3,
+        dropout=0.15,
+        channel_drop_prob=0.10,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -480,6 +540,8 @@ def _build_synthetic_smoke_suite(
 
     if n_raw == 128 and dataset == "Angrick2025Real":
         _, ubm_pos, stu_coords = _build_angrick_128ch_anatomical_coords()
+        coord_space = "planar_2x8x8_cortical_template_mm"
+        bip_topo = "ecog_2d_grid_4mm_adjacent"
     elif n_raw == 256 and dataset == "Bouchard2013Functional":
         xyz_mm = np.zeros((256, 3), dtype=np.float32)
         for idx in range(256):
@@ -488,8 +550,10 @@ def _build_synthetic_smoke_suite(
                 [-52.0, -24.0 + float(r) * 4.0, 12.0 + float(c) * 4.0], dtype=np.float32
             )
         ubm_pos = (xyz_mm * UBM_POSITION_FACTOR_MM_TO_SCALED_M).astype(np.float32)
-        bip256 = build_seeg_bipolar_pairs(tuple(f"G{i + 1}" for i in range(256)))
+        bip256 = build_ecog_2d_grid_bipolar_pairs(16, 16)
         stu_coords = _build_bipolar_coords_from_xyz_mm(xyz_mm, bip256)
+        coord_space = "planar_16x16_cortical_template_mm"
+        bip_topo = "ecog_2d_grid_4mm_adjacent"
     else:
         # 3D-sEEG multi-shaft geometry matching Dutch-iBIDS contact counts (e.g., 127, 54, 24)
         ch_names: list[str] = []
@@ -514,6 +578,8 @@ def _build_synthetic_smoke_suite(
         ubm_pos = (xyz_seeg * UBM_POSITION_FACTOR_MM_TO_SCALED_M).astype(np.float32)
         bip_seeg = build_seeg_bipolar_pairs(tuple(ch_names))
         stu_coords = _build_bipolar_coords_from_xyz_mm(xyz_seeg, bip_seeg)
+        coord_space = "subject_native_acpc_mm"
+        bip_topo = "seeg_1d_shaft_adjacent"
 
     n_causal = int(stu_coords.shape[0])
     word_templates_50 = [
@@ -600,6 +666,8 @@ def _build_synthetic_smoke_suite(
         val_trials=tuple(_make_trial(f"{suite_name}_va{i:03d}", "val", i) for i in range(n_val)),
         test_trials=tuple(_make_trial(f"{suite_name}_te{i:03d}", "test", i) for i in range(n_test)),
         lexicon_words=words,
+        coordinate_space=coord_space,
+        bipolar_topology=bip_topo,
     )
 
 
@@ -634,9 +702,28 @@ def _cap_suite_for_smoke(
         drift_calib_trials=suite.drift_calib_trials[:max_val],
         drift_eval_trials=suite.drift_eval_trials[:max_test],
         lexicon_words=suite.lexicon_words,
+        coordinate_space=suite.coordinate_space,
+        bipolar_topology=suite.bipolar_topology,
+        ubm_rob_median=suite.ubm_rob_median,
+        ubm_rob_iqr=suite.ubm_rob_iqr,
     )
     _save_suite_cache(cache_dir, trimmed)
     return trimmed, cache_dir
+
+
+def _ensure_physical_2d_bipolar_ecog(
+    suite: IEEGDatasetSuite,
+    cache_dir: Path,
+) -> IEEGDatasetSuite:
+    """Upgrade legacy 1D row-wrapped ECoG suites to zero-row-wrap 2D physical bipolar."""
+    if suite.dataset not in ("Angrick2025Real", "Bouchard2013Functional"):
+        return suite
+    if suite.bipolar_topology.startswith("ecog_2d_grid_"):
+        return suite
+    upgraded = upgrade_suite_to_physical_2d_bipolar(suite)
+    if upgraded is not suite:
+        _save_suite_cache(cache_dir, upgraded)
+    return upgraded
 
 
 def _resolve_m1_suites(
@@ -653,7 +740,7 @@ def _resolve_m1_suites(
         bouch = build_or_load_bouchard2013_suites(
             paths, subjects=("EC2", "GP31"), smoke=False, cleanup_raw_nwb=True
         )
-        return {
+        raw_map: dict[str, tuple[IEEGDatasetSuite, Path]] = {
             "bouchard_GP31": (
                 bouch["GP31"],
                 paths.processed_dir / "ubm_bouchard2013" / "GP31",
@@ -670,6 +757,10 @@ def _resolve_m1_suites(
                 ang["angrick_ngsls_openvocab"],
                 paths.processed_dir / "ubm_angrick_ngsls",
             ),
+        }
+        return {
+            k: (_ensure_physical_2d_bipolar_ecog(s, cdir), cdir)
+            for k, (s, cdir) in raw_map.items()
         }
 
     smoke_cache_root = paths.processed_dir / "v51_smoke_suites"
@@ -789,17 +880,32 @@ def _resolve_m2_multicohort_suites(
 
         held_in: dict[str, tuple[IEEGDatasetSuite, Path]] = {
             "angrick_50words": m1_map["angrick_50words"],
-            "angrick_syllables": (ang_syl, ang_syl_dir),
-            "bouchard_EC2": (bouch_all["EC2"], b_root / "EC2"),
-            "bouchard_EC9": (bouch_all["EC9"], b_root / "EC9"),
-            "bouchard_GP31": (bouch_all["GP31"], b_root / "GP31"),
+            "angrick_syllables": (
+                _ensure_physical_2d_bipolar_ecog(ang_syl, ang_syl_dir),
+                ang_syl_dir,
+            ),
+            "bouchard_EC2": (
+                _ensure_physical_2d_bipolar_ecog(bouch_all["EC2"], b_root / "EC2"),
+                b_root / "EC2",
+            ),
+            "bouchard_EC9": (
+                _ensure_physical_2d_bipolar_ecog(bouch_all["EC9"], b_root / "EC9"),
+                b_root / "EC9",
+            ),
+            "bouchard_GP31": (
+                _ensure_physical_2d_bipolar_ecog(bouch_all["GP31"], b_root / "GP31"),
+                b_root / "GP31",
+            ),
         }
         for sid in sorted(dutch_all):
             if sid not in DUTCH_HELDOUT_IDS:
                 held_in[f"dutch_{sid}"] = (dutch_all[sid], d_root / sid)
 
         held_out: dict[str, tuple[IEEGDatasetSuite, Path]] = {
-            "bouchard_GP33": (bouch_all["GP33"], b_root / "GP33"),
+            "bouchard_GP33": (
+                _ensure_physical_2d_bipolar_ecog(bouch_all["GP33"], b_root / "GP33"),
+                b_root / "GP33",
+            ),
             "dutch_sub-03": (dutch_all["sub-03"], d_root / "sub-03"),
             "dutch_sub-08": (dutch_all["sub-08"], d_root / "sub-08"),
         }
@@ -1204,9 +1310,109 @@ def _train_causal_student(
     return student, last_metrics
 
 
+def _train_causal_gru_baseline(
+    train_trials: Sequence[IEEGSpeechTrial],
+    val_trials: Sequence[IEEGSpeechTrial],
+    device: torch.device,
+    *,
+    cfg: CausalGRUBaselineConfig,
+    steps: int,
+    batch_size: int,
+    input_noise_std: float = 0.15,
+    seed: int = 42,
+) -> tuple[CausalGRUCTCIeegBaseline, dict[str, float]]:
+    """Train strictly causal 2-layer GRU-CTC attribution baseline with `val`-only selection."""
+    torch.manual_seed(seed)
+    rng = np.random.default_rng(seed)
+    model = CausalGRUCTCIeegBaseline(cfg).to(device)
+    torch.manual_seed(seed + 10_000)
+
+    opt = torch.optim.AdamW(model.parameters(), lr=1.2e-3, weight_decay=1.5e-2, eps=1e-4)
+    sup_w = DistillationLossWeights(
+        kd_kl_weight=0.0,
+        feat_cos_weight=0.0,
+        kd_mode="frame",
+        boundary_ce_boost=1.0,
+        mel_aux_weight=0.0,
+        mel_flux_weight=0.0,
+        mel_perceptual_weight=0.0,
+    )
+    best_val_loss = float("inf")
+    best_sd: dict[str, torch.Tensor] | None = None
+    val_chk = max(8, steps // 5)
+    last_metrics: dict[str, float] = {}
+    t0 = time.perf_counter()
+
+    model.train()
+    for step in range(1, steps + 1):
+        prog = float(step) / float(max(1, steps))
+        lr_mul = 0.08 + 0.46 * (1.0 + math.cos(math.pi * prog))
+        for pg in opt.param_groups:
+            pg["lr"] = 1.2e-3 * lr_mul
+
+        bsz = min(batch_size, len(train_trials))
+        sel = rng.choice(len(train_trials), size=bsz, replace=(len(train_trials) < bsz))
+        pk = _collate_student_batch_v51(
+            [train_trials[int(i)] for i in sel],
+            device=device,
+            teacher_map=None,
+        )
+        x_noisy = pk["x_50"] + input_noise_std * torch.randn_like(pk["x_50"])
+        out = model.forward_batch(x_noisy)
+        loss, last_metrics = compute_causal_distillation_loss(
+            out,
+            lens_50hz=pk["lens_50"],
+            ctc_targets_1d=pk["ctc_cat"],
+            ctc_target_lens=pk["ctc_lens"],
+            frame_phn_50hz=pk["frame_phn"],
+            prosody_tgt_50hz=pk["prosody"],
+            weights=sup_w,
+        )
+        opt.zero_grad(set_to_none=True)
+        torch.autograd.backward(loss)
+        nn.utils.clip_grad_norm_(model.parameters(), max_norm=2.0)
+        opt.step()
+
+        if val_trials and (step % val_chk == 0 or step == steps):
+            model.eval()
+            v_losses: list[float] = []
+            with torch.no_grad():
+                for vs0 in range(0, min(64, len(val_trials)), batch_size):
+                    v_pk = _collate_student_batch_v51(
+                        val_trials[vs0 : vs0 + batch_size], device=device, teacher_map=None
+                    )
+                    v_out = model.forward_batch(v_pk["x_50"])
+                    v_l, _ = compute_causal_distillation_loss(
+                        v_out,
+                        lens_50hz=v_pk["lens_50"],
+                        ctc_targets_1d=v_pk["ctc_cat"],
+                        ctc_target_lens=v_pk["ctc_lens"],
+                        frame_phn_50hz=v_pk["frame_phn"],
+                        prosody_tgt_50hz=v_pk["prosody"],
+                        weights=sup_w,
+                    )
+                    v_losses.append(float(v_l.item()))
+            m_vl = float(np.mean(v_losses)) if v_losses else float("inf")
+            if m_vl < best_val_loss:
+                best_val_loss = m_vl
+                best_sd = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
+            model.train()
+
+    if best_sd is not None:
+        model.load_state_dict(best_sd)
+    model.eval()
+    last_metrics["best_val_sup_loss"] = (
+        round(best_val_loss, 4) if math.isfinite(best_val_loss) else 0.0
+    )
+    last_metrics["train_wall_sec"] = round(time.perf_counter() - t0, 2)
+    last_metrics["num_train_trials"] = float(len(train_trials))
+    last_metrics["param_count"] = float(sum(p.numel() for p in model.parameters()))
+    return model, last_metrics
+
+
 @torch.no_grad()
 def _predict_student_with_modality(
-    student: CausalDistilledIEEGStudent,
+    student: CausalDistilledIEEGStudent | CausalGRUCTCIeegBaseline,
     coords_n4: Float32Array,
     trials: Sequence[IEEGSpeechTrial],
     device: torch.device,
@@ -1227,7 +1433,19 @@ def _predict_student_with_modality(
     return p12_list, p50_list, pro_list
 
 
-def _score_decoding_metrics(
+def _round_stat_dict(stat: dict[str, float], digits: int = 4) -> dict[str, float]:
+    out: dict[str, float] = {}
+    for k, v in stat.items():
+        if k == "p_value":
+            out[k] = round(float(v), 6)
+        elif k == "n":
+            out[k] = float(int(round(v)))
+        else:
+            out[k] = round(float(v), digits)
+    return out
+
+
+def _score_decoding_metrics_with_trials(
     trials: Sequence[IEEGSpeechTrial],
     pred_phn_12_list: Sequence[Float32Array],
     pred_phn_50_list: Sequence[Float32Array],
@@ -1235,12 +1453,18 @@ def _score_decoding_metrics(
     *,
     vocab_prons: Sequence[tuple[str, tuple[int, ...]]],
     ins_bonus: float = 0.85,
-) -> dict[str, Any]:
-    """Fast deterministic neural decoding audit (`PER`, `Text WER`, `C->V MAE ms`, `VAD AUROC`)."""
-    pers: list[float] = []
+    blank_bias: float = 0.0,
+    compute_bootstrap: bool = True,
+) -> tuple[dict[str, Any], dict[str, list[float]]]:
+    """Deterministic decoding audit with de-oracled C->V MAE, blank_bias, collapse & Bootstrap."""
+    pers_raw: list[float] = []
+    pers_cal: list[float] = []
+    hyps_raw: list[list[int]] = []
+    hyps_cal: list[list[int]] = []
     text_wers: list[float] = []
     frame_accs: list[float] = []
-    cv_maes_ms: list[float] = []
+    blind_cv_maes_ms: list[float] = []
+    oracle_cv_maes_ms: list[float] = []
     vad_probs_all: list[Float32Array] = []
     vad_tgts_all: list[Float32Array] = []
     en_corrs: list[float] = []
@@ -1248,10 +1472,19 @@ def _score_decoding_metrics(
     for tr, lp12, lp50, pro50 in zip(
         trials, pred_phn_12_list, pred_phn_50_list, pred_pro_50_list, strict=False
     ):
-        hyp_ctc = _ctc_greedy_decode(lp12, lp50)
+        hyp_raw = ctc_greedy_decode_with_blank_bias(lp12, lp50, blank_bias=0.0)
+        hyp_cal = (
+            hyp_raw
+            if blank_bias == 0.0
+            else ctc_greedy_decode_with_blank_bias(lp12, lp50, blank_bias=blank_bias)
+        )
+        hyps_raw.append(hyp_raw)
+        hyps_cal.append(hyp_cal)
+
         gt_ctc = [int(x) for x in tr.phoneme_ids_ctc if 0 < int(x) < B2T_SIL_ID]
         if gt_ctc:
-            pers.append(phoneme_error_rate(gt_ctc, hyp_ctc))
+            pers_raw.append(phoneme_error_rate(gt_ctc, hyp_raw))
+            pers_cal.append(phoneme_error_rate(gt_ctc, hyp_cal))
 
         if vocab_prons:
             pred_w, _ = _lexicon_best_word_from_logprobs(
@@ -1268,6 +1501,13 @@ def _score_decoding_metrics(
                     float(np.mean(p50_ids[sp_mask] == tr.frame_phn_50hz[:t_min][sp_mask]))
                 )
             if tr.cv_transition_frame_50hz > 0 and len(gt_ctc) == 2:
+                # 1. Primary de-oracled blind C->V estimator (zero GT phoneme/window access)
+                pred_blind_b = estimate_blind_cv_boundary_50hz(lp50[:t_min], pro50[:t_min])
+                blind_cv_maes_ms.append(
+                    abs(float(pred_blind_b - tr.cv_transition_frame_50hz)) * 20.0
+                )
+
+                # 2. Legacy v5.1.0 oracle-bounded C->V MAE retained strictly for audit comparison
                 c_id, v_id = gt_ctc[0], gt_ctc[1]
                 best_b = tr.cv_transition_frame_50hz
                 best_sc = -1.0e18
@@ -1280,7 +1520,9 @@ def _score_decoding_metrics(
                     if sc > best_sc:
                         best_sc = sc
                         best_b = b_cand
-                cv_maes_ms.append(abs(float(best_b - tr.cv_transition_frame_50hz)) * 20.0)
+                oracle_cv_maes_ms.append(
+                    abs(float(best_b - tr.cv_transition_frame_50hz)) * 20.0
+                )
 
             vad_p = 1.0 / (1.0 + np.exp(-np.clip(pro50[:t_min, 2], -20.0, 20.0)))
             vad_probs_all.append(vad_p.astype(np.float32))
@@ -1292,15 +1534,226 @@ def _score_decoding_metrics(
         if vad_probs_all
         else 0.5
     )
-    return {
+    div_raw = compute_prediction_diversity_diagnostics(trials, hyps_raw)
+    div_cal = (
+        div_raw
+        if blank_bias == 0.0
+        else compute_prediction_diversity_diagnostics(trials, hyps_cal)
+    )
+
+    trial_vectors: dict[str, list[float]] = {
+        "raw_per": [round(x, 6) for x in pers_raw],
+        "blank_calibrated_per": [round(x, 6) for x in pers_cal],
+        "decoded_text_wer": [round(x, 6) for x in text_wers],
+        "blind_cv_boundary_mae_ms": [round(x, 4) for x in blind_cv_maes_ms],
+        "active_frame_phn_acc": [round(x, 6) for x in frame_accs],
+    }
+
+    boot_ci: dict[str, dict[str, float]] = {}
+    if compute_bootstrap:
+        for mk, vec, dgs in (
+            ("raw_per", pers_raw, 4),
+            ("blank_calibrated_per", pers_cal, 4),
+            ("decoded_text_wer", text_wers, 4),
+            ("blind_cv_boundary_mae_ms", blind_cv_maes_ms, 2),
+            ("active_frame_phn_acc", frame_accs, 4),
+        ):
+            if vec:
+                boot_ci[mk] = _round_stat_dict(
+                    bootstrap_confidence_interval(
+                        vec, n_resamples=STAT_BOOTSTRAP_RESAMPLES, alpha=0.05, seed=42
+                    ),
+                    digits=dgs,
+                )
+
+    metrics: dict[str, Any] = {
         "num_eval_trials": len(trials),
-        "raw_per": round(float(np.mean(pers)), 4) if pers else None,
+        "raw_per": round(float(np.mean(pers_raw)), 4) if pers_raw else None,
+        "blank_calibrated_per": round(float(np.mean(pers_cal)), 4) if pers_cal else None,
+        "blank_bias_val_calibrated": round(float(blank_bias), 4),
         "decoded_text_wer": round(float(np.mean(text_wers)), 4) if text_wers else None,
         "active_frame_phn_acc": round(float(np.mean(frame_accs)), 4) if frame_accs else None,
-        "cv_boundary_mae_ms": round(float(np.mean(cv_maes_ms)), 2) if cv_maes_ms else None,
+        "blind_cv_boundary_mae_ms": (
+            round(float(np.mean(blind_cv_maes_ms)), 2) if blind_cv_maes_ms else None
+        ),
+        "cv_boundary_mae_ms": (
+            round(float(np.mean(oracle_cv_maes_ms)), 2) if oracle_cv_maes_ms else None
+        ),
         "vad_auroc": round(auroc, 4),
         "energy_pearson_r": round(float(np.mean(en_corrs)), 4) if en_corrs else 0.0,
+        "diversity_diagnostics": {
+            **div_raw,
+            "pred_phoneme_entropy_bits": round(float(div_raw["pred_phoneme_entropy_bits"]), 4),
+            "top1_sequence_collapse_rate": round(
+                float(div_raw["top1_sequence_collapse_rate"]), 4
+            ),
+            "empty_prediction_rate": round(float(div_raw["empty_prediction_rate"]), 4),
+            "majority_single_phoneme_baseline_per": round(
+                float(div_raw["majority_single_phoneme_baseline_per"]), 4
+            ),
+        },
+        "diversity_diagnostics_blank_calibrated": {
+            **div_cal,
+            "pred_phoneme_entropy_bits": round(float(div_cal["pred_phoneme_entropy_bits"]), 4),
+            "top1_sequence_collapse_rate": round(
+                float(div_cal["top1_sequence_collapse_rate"]), 4
+            ),
+            "empty_prediction_rate": round(float(div_cal["empty_prediction_rate"]), 4),
+            "majority_single_phoneme_baseline_per": round(
+                float(div_cal["majority_single_phoneme_baseline_per"]), 4
+            ),
+        },
+        "bootstrap_ci95": boot_ci,
     }
+    return metrics, trial_vectors
+
+
+def _score_decoding_metrics(
+    trials: Sequence[IEEGSpeechTrial],
+    pred_phn_12_list: Sequence[Float32Array],
+    pred_phn_50_list: Sequence[Float32Array],
+    pred_pro_50_list: Sequence[Float32Array],
+    *,
+    vocab_prons: Sequence[tuple[str, tuple[int, ...]]],
+    ins_bonus: float = 0.85,
+    blank_bias: float = 0.0,
+    compute_bootstrap: bool = True,
+) -> dict[str, Any]:
+    """Fast deterministic neural decoding audit (`PER`, `blank_cal_PER`, `blind C->V MAE`)."""
+    metrics, _ = _score_decoding_metrics_with_trials(
+        trials,
+        pred_phn_12_list,
+        pred_phn_50_list,
+        pred_pro_50_list,
+        vocab_prons=vocab_prons,
+        ins_bonus=ins_bonus,
+        blank_bias=blank_bias,
+        compute_bootstrap=compute_bootstrap,
+    )
+    return metrics
+
+
+def _mean_trial_vectors_across_seeds(
+    trial_vecs_by_seed: Sequence[dict[str, list[float]]],
+) -> dict[str, list[float]]:
+    """Average per-trial metric vectors across seeds (unit of inference = independent trial)."""
+    if not trial_vecs_by_seed:
+        return {}
+    keys = sorted({k for tv in trial_vecs_by_seed for k in tv})
+    out: dict[str, list[float]] = {}
+    for k in keys:
+        valid = [tv[k] for tv in trial_vecs_by_seed if k in tv and len(tv[k]) > 0]
+        if not valid:
+            continue
+        min_len = min(len(v) for v in valid)
+        arr = np.asarray([v[:min_len] for v in valid], dtype=np.float64)
+        out[k] = np.mean(arr, axis=0).tolist()
+    return out
+
+
+def _multiseed_trial_bootstrap_ci(
+    trial_vecs_by_seed: Sequence[dict[str, list[float]]],
+    *,
+    seed: int = 42,
+) -> dict[str, dict[str, float]]:
+    """Compute trial-level 10k-resample Bootstrap 95% CI on seed-averaged per-trial scores."""
+    avg_vecs = _mean_trial_vectors_across_seeds(trial_vecs_by_seed)
+    out: dict[str, dict[str, float]] = {}
+    for mk, dgs in (
+        ("raw_per", 4),
+        ("blank_calibrated_per", 4),
+        ("decoded_text_wer", 4),
+        ("blind_cv_boundary_mae_ms", 2),
+        ("active_frame_phn_acc", 4),
+    ):
+        vec = avg_vecs.get(mk)
+        if vec:
+            out[mk] = _round_stat_dict(
+                bootstrap_confidence_interval(
+                    vec, n_resamples=STAT_BOOTSTRAP_RESAMPLES, alpha=0.05, seed=seed
+                ),
+                digits=dgs,
+            )
+    return out
+
+
+def _paired_permutation_suite_summary(
+    trial_vecs_a_by_seed: Sequence[dict[str, list[float]]],
+    trial_vecs_b_by_seed: Sequence[dict[str, list[float]]],
+    *,
+    seed: int = 42,
+) -> dict[str, dict[str, float]]:
+    """Two-sided paired permutation test (`A - B`) over independent held-out test trials."""
+    avg_a = _mean_trial_vectors_across_seeds(trial_vecs_a_by_seed)
+    avg_b = _mean_trial_vectors_across_seeds(trial_vecs_b_by_seed)
+    out: dict[str, dict[str, float]] = {}
+    for mk, dgs in (
+        ("raw_per", 4),
+        ("blank_calibrated_per", 4),
+        ("decoded_text_wer", 4),
+        ("blind_cv_boundary_mae_ms", 2),
+        ("active_frame_phn_acc", 4),
+    ):
+        va = avg_a.get(mk)
+        vb = avg_b.get(mk)
+        if va and vb and len(va) == len(vb):
+            out[mk] = _round_stat_dict(
+                paired_permutation_pvalue(
+                    va, vb, n_perms=STAT_BOOTSTRAP_RESAMPLES, seed=seed
+                ),
+                digits=dgs,
+            )
+    return out
+
+
+def _build_multiseed_summary(
+    seeds: Sequence[int],
+    val_metrics_list: Sequence[dict[str, Any]],
+    test_metrics_list: Sequence[dict[str, Any]],
+    test_trial_vecs_list: Sequence[dict[str, list[float]]],
+) -> dict[str, Any]:
+    """Build standardized `v5.1.1` `multiseed_summary` dict compatible with WASM audit export."""
+    flat_test_rows: list[dict[str, Any]] = []
+    for tm in test_metrics_list:
+        row = dict(tm)
+        div = tm.get("diversity_diagnostics")
+        if isinstance(div, dict) and "top1_sequence_collapse_rate" in div:
+            row["top1_sequence_collapse_rate"] = div["top1_sequence_collapse_rate"]
+            row["pred_phoneme_entropy_bits"] = div.get("pred_phoneme_entropy_bits")
+        flat_test_rows.append(row)
+
+    keys_with_div = (
+        *PRIMARY_MULTISEED_KEYS,
+        "top1_sequence_collapse_rate",
+        "pred_phoneme_entropy_bits",
+    )
+    agg_val = aggregate_multiseed_metrics(val_metrics_list, keys=PRIMARY_MULTISEED_KEYS)
+    agg_test = aggregate_multiseed_metrics(flat_test_rows, keys=keys_with_div)
+    for d_map in (agg_val, agg_test):
+        for k, stats in d_map.items():
+            dgs = 2 if k.endswith("_ms") else 4
+            stats["mean"] = round(float(stats["mean"]), dgs)
+            stats["std"] = round(float(stats["std"]), dgs)
+            stats["min"] = round(float(stats["min"]), dgs)
+            stats["max"] = round(float(stats["max"]), dgs)
+    return {
+        "n_seeds": len(seeds),
+        "seeds": [int(s) for s in seeds],
+        "val_metrics": agg_val,
+        "test_metrics": agg_test,
+        "bootstrap_ci95": _multiseed_trial_bootstrap_ci(test_trial_vecs_list, seed=42),
+    }
+
+
+def _multiseed_mean_metric_dict(ms_summary: dict[str, Any], split: str) -> dict[str, Any]:
+    """Extract `{metric: mean}` dict from `multiseed_summary` for clean delta computation."""
+    src = ms_summary.get(f"{split}_metrics", {})
+    out: dict[str, Any] = {}
+    if isinstance(src, dict):
+        for k, v in src.items():
+            if isinstance(v, dict) and "mean" in v:
+                out[k] = v["mean"]
+    return out
 
 
 def _evaluate_v5_synthesis(
@@ -1443,22 +1896,30 @@ def _evaluate_v5_synthesis(
     }
 
 
-def _evaluate_student_on_suite(
-    student: CausalDistilledIEEGStudent,
+def _evaluate_student_on_suite_v511(
+    student: CausalDistilledIEEGStudent | CausalGRUCTCIeegBaseline,
     suite: IEEGDatasetSuite,
     device: torch.device,
     *,
     vocab_prons: Sequence[tuple[str, tuple[int, ...]]],
     modality_id: int | None = None,
-) -> tuple[dict[str, Any], dict[str, Any], float]:
-    """Evaluate `student` on `val` (calibrating `ins_bonus` strictly on `val`) and `test`."""
+) -> tuple[dict[str, Any], dict[str, Any], float, float, dict[str, list[float]]]:
+    """Evaluate `student` on `val` (calibrating `ins_bonus` & `blank_bias` strictly on `val`)."""
     mod_id = modality_id if modality_id is not None else _modality_id_for_suite(suite)
     vp12, vp50, vpro = _predict_student_with_modality(
         student, suite.student_coords_n4, suite.val_trials, device, modality_id=mod_id
     )
     ins_bonus = calibrate_ins_bonus_on_val(suite.val_trials, vp12, vp50, vocab_prons)
-    val_metrics = _score_decoding_metrics(
-        suite.val_trials, vp12, vp50, vpro, vocab_prons=vocab_prons, ins_bonus=ins_bonus
+    blank_bias = calibrate_ctc_blank_bias_on_val(suite.val_trials, vp12, vp50)
+    val_metrics, _ = _score_decoding_metrics_with_trials(
+        suite.val_trials,
+        vp12,
+        vp50,
+        vpro,
+        vocab_prons=vocab_prons,
+        ins_bonus=ins_bonus,
+        blank_bias=blank_bias,
+        compute_bootstrap=False,
     )
     val_score, val_key_components = _compute_val_selection_score(val_metrics)
     val_metrics["normalized_val_cv_mae"] = val_key_components["normalized_val_cv_mae"]
@@ -1467,18 +1928,42 @@ def _evaluate_student_on_suite(
     tp12, tp50, tpro = _predict_student_with_modality(
         student, suite.student_coords_n4, suite.test_trials, device, modality_id=mod_id
     )
-    test_metrics = _score_decoding_metrics(
-        suite.test_trials, tp12, tp50, tpro, vocab_prons=vocab_prons, ins_bonus=ins_bonus
+    test_metrics, test_trial_vecs = _score_decoding_metrics_with_trials(
+        suite.test_trials,
+        tp12,
+        tp50,
+        tpro,
+        vocab_prons=vocab_prons,
+        ins_bonus=ins_bonus,
+        blank_bias=blank_bias,
+        compute_bootstrap=True,
     )
-    return val_metrics, test_metrics, ins_bonus
+    return val_metrics, test_metrics, ins_bonus, blank_bias, test_trial_vecs
+
+
+def _evaluate_student_on_suite(
+    student: CausalDistilledIEEGStudent | CausalGRUCTCIeegBaseline,
+    suite: IEEGDatasetSuite,
+    device: torch.device,
+    *,
+    vocab_prons: Sequence[tuple[str, tuple[int, ...]]],
+    modality_id: int | None = None,
+) -> tuple[dict[str, Any], dict[str, Any], float]:
+    """Backward-compatible wrapper returning `(val_metrics, test_metrics, ins_bonus)`."""
+    val_m, test_m, ins_b, _, _ = _evaluate_student_on_suite_v511(
+        student, suite, device, vocab_prons=vocab_prons, modality_id=modality_id
+    )
+    return val_m, test_m, ins_b
 
 
 def _compute_val_selection_score(
     val_metrics: dict[str, Any],
 ) -> tuple[float, dict[str, float]]:
-    """Strict `val`-only minimization score (`val_per + normalized_val_cv_mae`, `0.0` test peek)."""
+    """Strict `val`-only de-oracled score (`val_per + blind_val_cv_mae / 400.0`, 0 test peek)."""
     val_per = float(val_metrics["raw_per"]) if val_metrics.get("raw_per") is not None else 1.0
-    cv_ms = val_metrics.get("cv_boundary_mae_ms")
+    cv_ms = val_metrics.get("blind_cv_boundary_mae_ms")
+    if cv_ms is None:
+        cv_ms = val_metrics.get("cv_boundary_mae_ms")
     norm_cv = round(float(cv_ms) / 400.0, 6) if cv_ms is not None else 0.0
     score = round(val_per + norm_cv, 6)
     return score, {"val_per": val_per, "normalized_val_cv_mae": norm_cv}
@@ -1505,7 +1990,9 @@ def _val_rank_tuple(val_metrics: dict[str, Any]) -> tuple[float, float, float, f
 def _metric_deltas(curr: dict[str, Any], prev: dict[str, Any]) -> dict[str, float | None]:
     keys = (
         "raw_per",
+        "blank_calibrated_per",
         "decoded_text_wer",
+        "blind_cv_boundary_mae_ms",
         "cv_boundary_mae_ms",
         "active_frame_phn_acc",
         "vad_auroc",
@@ -1583,8 +2070,10 @@ def run_stage_m1_ablation(
     smoke: bool = False,
     resume: bool = True,
 ) -> dict[str, Any]:
-    """Stage M1: Controlled cumulative ablation (`A0 -> A1 -> A2 -> A3`) on 4 clinical suites."""
+    """Stage M1 (`v5.1.1`): Multi-seed controlled ablation + attribution controls on 4 suites."""
     sched = schedule or (V51SprintSchedule.for_smoke() if smoke else V51SprintSchedule())
+    seeds = _effective_seeds(sched)
+    primary_seed = seeds[0]
     dev = torch.device(
         "cuda"
         if torch.cuda.is_available()
@@ -1612,7 +2101,6 @@ def run_stage_m1_ablation(
         )
         enable_suite_asr = (not smoke) and (not canonical_key.startswith("bouchard_"))
 
-        # Check legacy v1 teacher cache locations (`ubm_teacher_caches/<suite.suite_name>`) first
         legacy_t_dirs = (
             paths.processed_dir / tc_ns / suite.suite_name,
             paths.processed_dir / "ubm_teacher_caches" / suite.suite_name,
@@ -1644,76 +2132,271 @@ def run_stage_m1_ablation(
         base_kl = float(v1_sel_w.get("kd_kl_weight", 0.55))
         base_cos = float(v1_sel_w.get("feat_cos_weight", 0.35))
 
-        # 0. From-Scratch Causal Reference (`seed=42`, zero teacher)
-        scratch_exp_id = f"m1_{canonical_key}_from_scratch"
-        scratch_pt_p = ckpt_root / "exp_cache" / f"{scratch_exp_id}.pt"
-        scratch_cfg = _student_cfg_for_mode(smoke=smoke, use_mel_aux_head=False)
-        scratch_w = DistillationLossWeights(kd_kl_weight=0.0, feat_cos_weight=0.0, kd_mode="frame")
-        scratch_sig: dict[str, Any] = {
-            "weights": asdict(scratch_w),
-            "use_mel_aux_head": False,
-            "input_noise_std": 0.15,
-            "steps": sched.m1_student_steps,
-            "seed": sched.seed,
-        }
-        scratch_cached = _load_json_ckpt(
-            out_root, scratch_exp_id, smoke=smoke, resume=resume, expected_signature=scratch_sig
+        has_train_mel = any(tr.mel_norm_50hz_f16 is not None for tr in suite.train_trials)
+        n_train_mel_trials = sum(
+            1 for tr in suite.train_trials if tr.mel_norm_50hz_f16 is not None
         )
-
-        if scratch_cached is not None and scratch_pt_p.exists():
-            stu_scratch = CausalDistilledIEEGStudent(scratch_cfg).to(dev)
-            stu_scratch.load_state_dict(
-                torch.load(scratch_pt_p, map_location=dev, weights_only=False)["state_dict"]
+        if has_train_mel:
+            aligned_suite = refine_train_suite_with_mel_viterbi(
+                suite, voice_ctx.mel_judge, device="cpu"
             )
-            stu_scratch.eval()
-            scratch_val_m = dict(scratch_cached["val_metrics"])
-            scratch_test_m = dict(scratch_cached["test_metrics"])
-            scratch_ins_b = float(scratch_cached["ins_bonus"])
-            scratch_tr_m = dict(scratch_cached["train_meta"])
+            n_viterbi_refined = _assert_zero_val_test_mutation(suite, aligned_suite)
         else:
-            stu_scratch, scratch_tr_m = _train_causal_student(
-                suite.train_trials,
-                suite.val_trials,
-                suite.student_coords_n4,
-                dev,
-                cfg=scratch_cfg,
-                weights=scratch_w,
-                steps=sched.m1_student_steps,
-                batch_size=sched.batch_size,
-                modality_id=mod_id,
-                teacher_map=None,
-                input_noise_std=0.15,
-                seed=sched.seed,
-            )
-            scratch_val_m, scratch_test_m, scratch_ins_b = _evaluate_student_on_suite(
-                stu_scratch, suite, dev, vocab_prons=vocab_prons, modality_id=mod_id
-            )
-            torch.save(
-                {
-                    "suite_name": suite.suite_name,
-                    "canonical_key": canonical_key,
-                    "cfg": stu_scratch.cfg,
-                    "ins_bonus": scratch_ins_b,
-                    "student_coords_n4": suite.student_coords_n4,
-                    "state_dict": stu_scratch.cpu().state_dict(),
-                },
-                scratch_pt_p,
-            )
-            stu_scratch = stu_scratch.to(dev)
-            _save_json_ckpt(
-                out_root,
-                scratch_exp_id,
-                {
-                    "train_meta": scratch_tr_m,
-                    "val_metrics": scratch_val_m,
-                    "test_metrics": scratch_test_m,
-                    "ins_bonus": scratch_ins_b,
-                },
-                smoke=smoke,
-                config_signature=scratch_sig,
+            aligned_suite = suite
+            n_viterbi_refined = 0
+
+        def _run_or_load_student_multiseed(
+            *,
+            base_exp_id: str,
+            run_suite: IEEGDatasetSuite,
+            run_weights: DistillationLossWeights,
+            use_mel_aux: bool,
+            use_teacher: bool,
+            uses_viterbi: bool,
+            built_on_label: str,
+            keep_primary_model: bool = True,
+            _mod_id: int = mod_id,
+            _teacher_map: dict[str, tuple[Float32Array, Float32Array]] = teacher_map,
+            _vocab_prons: Sequence[tuple[str, tuple[int, ...]]] = vocab_prons,
+            _canonical_key: str = canonical_key,
+        ) -> tuple[
+            CausalDistilledIEEGStudent | None,
+            list[dict[str, Any]],
+            list[dict[str, Any]],
+            list[dict[str, list[float]]],
+            dict[str, Any],
+            float,
+            float,
+            dict[str, float],
+            Path,
+        ]:
+            cfg_s = _student_cfg_for_mode(smoke=smoke, use_mel_aux_head=use_mel_aux)
+            val_list: list[dict[str, Any]] = []
+            test_list: list[dict[str, Any]] = []
+            tv_list: list[dict[str, list[float]]] = []
+            primary_stu: CausalDistilledIEEGStudent | None = None
+            primary_ins_b = 0.85
+            primary_blank_b = 0.0
+            primary_tr_m: dict[str, float] = {}
+            primary_pt_p = ckpt_root / "exp_cache" / f"{base_exp_id}_seed{primary_seed}.pt"
+
+            for s_idx, sd in enumerate(seeds):
+                exp_id = f"{base_exp_id}_seed{sd}"
+                pt_p = ckpt_root / "exp_cache" / f"{exp_id}.pt"
+                sig: dict[str, Any] = {
+                    "protocol_version": V511_PROTOCOL_VERSION,
+                    "bipolar_topology": run_suite.bipolar_topology,
+                    "coordinate_space": run_suite.coordinate_space,
+                    "built_on_anchor_rung": built_on_label,
+                    "weights": asdict(run_weights),
+                    "use_mel_aux_head": use_mel_aux,
+                    "use_teacher": use_teacher,
+                    "rung_uses_viterbi": uses_viterbi,
+                    "input_noise_std": 0.15,
+                    "steps": sched.m1_student_steps,
+                    "seed": int(sd),
+                }
+                cached = _load_json_ckpt(
+                    out_root, exp_id, smoke=smoke, resume=resume, expected_signature=sig
+                )
+                need_pt = (s_idx == 0) and keep_primary_model
+                if (
+                    cached is not None
+                    and "test_trial_vectors" in cached
+                    and (not need_pt or pt_p.exists())
+                ):
+                    val_m = dict(cached["val_metrics"])
+                    test_m = dict(cached["test_metrics"])
+                    ins_b = float(cached.get("ins_bonus_val_calibrated", 0.85))
+                    blank_b = float(cached.get("blank_bias_val_calibrated", 0.0))
+                    tr_m = dict(cached["train_meta"])
+                    t_vecs = {
+                        str(k): [float(x) for x in v]
+                        for k, v in dict(cached["test_trial_vectors"]).items()
+                    }
+                    if need_pt:
+                        stu_l = CausalDistilledIEEGStudent(cfg_s).to(dev)
+                        stu_l.load_state_dict(
+                            torch.load(pt_p, map_location=dev, weights_only=False)["state_dict"]
+                        )
+                        primary_stu = stu_l.eval()
+                else:
+                    stu_cur, tr_m = _train_causal_student(
+                        run_suite.train_trials,
+                        run_suite.val_trials,
+                        run_suite.student_coords_n4,
+                        dev,
+                        cfg=cfg_s,
+                        weights=run_weights,
+                        steps=sched.m1_student_steps,
+                        batch_size=sched.batch_size,
+                        modality_id=_mod_id,
+                        teacher_map=_teacher_map if use_teacher else None,
+                        frozen_mel_phn_head=voice_ctx.mel_judge if use_mel_aux else None,
+                        input_noise_std=0.15,
+                        seed=int(sd),
+                    )
+                    val_m, test_m, ins_b, blank_b, t_vecs = _evaluate_student_on_suite_v511(
+                        stu_cur, run_suite, dev, vocab_prons=_vocab_prons, modality_id=_mod_id
+                    )
+                    if need_pt:
+                        torch.save(
+                            {
+                                "suite_name": run_suite.suite_name,
+                                "canonical_key": _canonical_key,
+                                "protocol_version": V511_PROTOCOL_VERSION,
+                                "built_on_anchor_rung": built_on_label,
+                                "cfg": stu_cur.cfg,
+                                "weights": run_weights,
+                                "ins_bonus": ins_b,
+                                "blank_bias": blank_b,
+                                "seed": int(sd),
+                                "student_coords_n4": run_suite.student_coords_n4,
+                                "state_dict": copy.deepcopy(stu_cur).cpu().state_dict(),
+                            },
+                            pt_p,
+                        )
+                        primary_stu = stu_cur
+                    else:
+                        del stu_cur
+                    _save_json_ckpt(
+                        out_root,
+                        exp_id,
+                        {
+                            "train_meta": tr_m,
+                            "val_metrics": val_m,
+                            "test_metrics": test_m,
+                            "ins_bonus_val_calibrated": ins_b,
+                            "blank_bias_val_calibrated": blank_b,
+                            "test_trial_vectors": t_vecs,
+                        },
+                        smoke=smoke,
+                        config_signature=sig,
+                    )
+
+                val_list.append(val_m)
+                test_list.append(test_m)
+                tv_list.append(t_vecs)
+                if s_idx == 0:
+                    primary_ins_b = ins_b
+                    primary_blank_b = blank_b
+                    primary_tr_m = tr_m
+
+            ms_sum = _build_multiseed_summary(seeds, val_list, test_list, tv_list)
+            return (
+                primary_stu,
+                val_list,
+                test_list,
+                tv_list,
+                ms_sum,
+                primary_ins_b,
+                primary_blank_b,
+                primary_tr_m,
+                primary_pt_p,
             )
 
-        # Save canonical From-Scratch `.pt` (+ Q8 ONNX for web demo A/B comparison Suites)
+        def _run_or_load_gru_multiseed(
+            *,
+            base_exp_id: str,
+            run_suite: IEEGDatasetSuite,
+            _mod_id: int = mod_id,
+            _vocab_prons: Sequence[tuple[str, tuple[int, ...]]] = vocab_prons,
+        ) -> tuple[
+            list[dict[str, Any]],
+            list[dict[str, Any]],
+            list[dict[str, list[float]]],
+            dict[str, Any],
+            dict[str, float],
+        ]:
+            gru_cfg = _gru_cfg_for_mode(run_suite.n_causal_channels, smoke=smoke)
+            val_list: list[dict[str, Any]] = []
+            test_list: list[dict[str, Any]] = []
+            tv_list: list[dict[str, list[float]]] = []
+            primary_tr_m: dict[str, float] = {}
+
+            for s_idx, sd in enumerate(seeds):
+                exp_id = f"{base_exp_id}_seed{sd}"
+                sig: dict[str, Any] = {
+                    "protocol_version": V511_PROTOCOL_VERSION,
+                    "bipolar_topology": run_suite.bipolar_topology,
+                    "model_arch": "CausalGRUCTCIeegBaseline",
+                    "gru_cfg": asdict(gru_cfg),
+                    "input_noise_std": 0.15,
+                    "steps": sched.m1_student_steps,
+                    "seed": int(sd),
+                }
+                cached = _load_json_ckpt(
+                    out_root, exp_id, smoke=smoke, resume=resume, expected_signature=sig
+                )
+                if cached is not None and "test_trial_vectors" in cached:
+                    val_m = dict(cached["val_metrics"])
+                    test_m = dict(cached["test_metrics"])
+                    tr_m = dict(cached["train_meta"])
+                    t_vecs = {
+                        str(k): [float(x) for x in v]
+                        for k, v in dict(cached["test_trial_vectors"]).items()
+                    }
+                else:
+                    gru_m, tr_m = _train_causal_gru_baseline(
+                        run_suite.train_trials,
+                        run_suite.val_trials,
+                        dev,
+                        cfg=gru_cfg,
+                        steps=sched.m1_student_steps,
+                        batch_size=sched.batch_size,
+                        input_noise_std=0.15,
+                        seed=int(sd),
+                    )
+                    val_m, test_m, ins_b, blank_b, t_vecs = _evaluate_student_on_suite_v511(
+                        gru_m, run_suite, dev, vocab_prons=_vocab_prons, modality_id=_mod_id
+                    )
+                    del gru_m
+                    _save_json_ckpt(
+                        out_root,
+                        exp_id,
+                        {
+                            "train_meta": tr_m,
+                            "val_metrics": val_m,
+                            "test_metrics": test_m,
+                            "ins_bonus_val_calibrated": ins_b,
+                            "blank_bias_val_calibrated": blank_b,
+                            "test_trial_vectors": t_vecs,
+                        },
+                        smoke=smoke,
+                        config_signature=sig,
+                    )
+                val_list.append(val_m)
+                test_list.append(test_m)
+                tv_list.append(t_vecs)
+                if s_idx == 0:
+                    primary_tr_m = tr_m
+
+            ms_sum = _build_multiseed_summary(seeds, val_list, test_list, tv_list)
+            return val_list, test_list, tv_list, ms_sum, primary_tr_m
+
+        # 0. From-Scratch Causal Perceiver-Transformer Reference (0% UBM, multi-seed)
+        scratch_w = DistillationLossWeights(kd_kl_weight=0.0, feat_cos_weight=0.0, kd_mode="frame")
+        (
+            stu_scratch,
+            scratch_vals,
+            scratch_tests,
+            scratch_tvs,
+            scratch_ms,
+            scratch_ins_b,
+            scratch_blank_b,
+            scratch_tr_m,
+            scratch_pt_p,
+        ) = _run_or_load_student_multiseed(
+            base_exp_id=f"m1_{canonical_key}_from_scratch",
+            run_suite=suite,
+            run_weights=scratch_w,
+            use_mel_aux=False,
+            use_teacher=False,
+            uses_viterbi=False,
+            built_on_label="none",
+            keep_primary_model=True,
+        )
+        assert stu_scratch is not None
         shutil.copy2(scratch_pt_p, ckpt_root / f"{canonical_key}_from_scratch_student.pt")
         if canonical_key in ("angrick_50words", "bouchard_EC2"):
             _export_student_fp32_and_q8_onnx(
@@ -1724,20 +2407,159 @@ def run_stage_m1_ablation(
                 modality_id=mod_id,
             )
 
-        # Prepare train-only Mel-Viterbi aligned suite for Rungs A2 & A3 (`val`/`test` untouched!)
-        has_train_mel = any(tr.mel_norm_50hz_f16 is not None for tr in suite.train_trials)
-        n_train_mel_trials = sum(1 for tr in suite.train_trials if tr.mel_norm_50hz_f16 is not None)
-        if has_train_mel:
-            aligned_suite = refine_train_suite_with_mel_viterbi(
-                suite, voice_ctx.mel_judge, device="cpu"
-            )
-            n_viterbi_refined = _assert_zero_val_test_mutation(suite, aligned_suite)
-        else:
-            aligned_suite = suite
-            n_viterbi_refined = 0
+        # 1. Plan B Attribution Controls (multi-seed)
+        attribution_controls: dict[str, dict[str, Any]] = {}
+        control_tvs: dict[str, list[dict[str, list[float]]]] = {}
 
-        # Greedy `val`-Gated Cumulative Chaining across `A0 -> A1 -> A2 -> A3` (`0.0` test peek!):
-        # `A2` builds on `best(A0, A1)` on `val`; `A3` builds on `best(A0, A1, A2)` on `val`.
+        # Control 1: Lightweight 2-Layer Causal GRU-CTC (Scratch, 0% UBM)
+        gru_vals, gru_tests, gru_tvs, gru_ms, gru_tr_m = _run_or_load_gru_multiseed(
+            base_exp_id=f"m1_{canonical_key}_ctrl_gru_ctc",
+            run_suite=suite,
+        )
+        control_tvs["gru_ctc_2layer_scratch"] = gru_tvs
+        attribution_controls["gru_ctc_2layer_scratch"] = {
+            "control_id": "gru_ctc_2layer_scratch",
+            "role": "Causal 2-Layer GRU-CTC Baseline (0% UBM, ~1.1M params)",
+            "train_meta": gru_tr_m,
+            "val_metrics": gru_vals[0],
+            "test_metrics": gru_tests[0],
+            "multiseed_summary": gru_ms,
+            "bootstrap_ci95": gru_ms["bootstrap_ci95"],
+            "delta_vs_scratch": {
+                "val": _metric_deltas(
+                    _multiseed_mean_metric_dict(gru_ms, "val"),
+                    _multiseed_mean_metric_dict(scratch_ms, "val"),
+                ),
+                "test": _metric_deltas(
+                    _multiseed_mean_metric_dict(gru_ms, "test"),
+                    _multiseed_mean_metric_dict(scratch_ms, "test"),
+                ),
+                "reference": "from_scratch_causal",
+            },
+            "paired_permutation_vs_scratch": _paired_permutation_suite_summary(
+                gru_tvs, scratch_tvs, seed=42
+            ),
+        }
+        print(
+            f"[M1 {canonical_key} | CTRL GRU-CTC ({len(seeds)} seeds)] "
+            f"PER={gru_ms['test_metrics'].get('raw_per', {}).get('mean')}±"
+            f"{gru_ms['test_metrics'].get('raw_per', {}).get('std')} | "
+            f"Scratch PER={scratch_ms['test_metrics'].get('raw_per', {}).get('mean')}±"
+            f"{scratch_ms['test_metrics'].get('raw_per', {}).get('std')}",
+            flush=True,
+        )
+
+        # Control 2: From-Scratch + Train-Only Mel-Viterbi (No UBM!) — isolates Viterbi alone
+        if has_train_mel:
+            (
+                _,
+                scv_vals,
+                scv_tests,
+                scv_tvs,
+                scv_ms,
+                _,
+                _,
+                scv_tr_m,
+                _,
+            ) = _run_or_load_student_multiseed(
+                base_exp_id=f"m1_{canonical_key}_ctrl_scratch_mel_viterbi",
+                run_suite=aligned_suite,
+                run_weights=scratch_w,
+                use_mel_aux=False,
+                use_teacher=False,
+                uses_viterbi=True,
+                built_on_label="from_scratch_causal",
+                keep_primary_model=False,
+            )
+            control_tvs["from_scratch_plus_mel_viterbi"] = scv_tvs
+            attribution_controls["from_scratch_plus_mel_viterbi"] = {
+                "control_id": "from_scratch_plus_mel_viterbi",
+                "role": "From-Scratch + Train-Only Mel-Viterbi (0% UBM; isolates alignment gain)",
+                "applicable_train_mel_trials": n_train_mel_trials,
+                "n_viterbi_refined_train_trials": n_viterbi_refined,
+                "train_meta": scv_tr_m,
+                "val_metrics": scv_vals[0],
+                "test_metrics": scv_tests[0],
+                "multiseed_summary": scv_ms,
+                "bootstrap_ci95": scv_ms["bootstrap_ci95"],
+                "delta_vs_scratch": {
+                    "val": _metric_deltas(
+                        _multiseed_mean_metric_dict(scv_ms, "val"),
+                        _multiseed_mean_metric_dict(scratch_ms, "val"),
+                    ),
+                    "test": _metric_deltas(
+                        _multiseed_mean_metric_dict(scv_ms, "test"),
+                        _multiseed_mean_metric_dict(scratch_ms, "test"),
+                    ),
+                    "reference": "from_scratch_causal",
+                },
+                "paired_permutation_vs_scratch": _paired_permutation_suite_summary(
+                    scv_tvs, scratch_tvs, seed=43
+                ),
+            }
+
+        a0_weights = DistillationLossWeights(
+            kd_temperature=base_temp,
+            kd_kl_weight=base_kl,
+            feat_cos_weight=base_cos,
+            kd_mode="frame",
+        )
+
+        # Control 3: A0 Frame KD + Train-Only Mel-Viterbi (No A1!) — decouples A2 from A1
+        a0_vit_cache: tuple[
+            CausalDistilledIEEGStudent | None,
+            list[dict[str, Any]],
+            list[dict[str, Any]],
+            list[dict[str, list[float]]],
+            dict[str, Any],
+            float,
+            float,
+            dict[str, float],
+            Path,
+        ] | None = None
+        if has_train_mel:
+            a0_vit_cache = _run_or_load_student_multiseed(
+                base_exp_id=f"m1_{canonical_key}_ctrl_A0_mel_viterbi_no_a1",
+                run_suite=aligned_suite,
+                run_weights=a0_weights,
+                use_mel_aux=False,
+                use_teacher=True,
+                uses_viterbi=True,
+                built_on_label="A0_v1_frame_kd",
+                keep_primary_model=True,
+            )
+            _, a0v_vals, a0v_tests, a0v_tvs, a0v_ms, _, _, a0v_tr_m, _ = a0_vit_cache
+            control_tvs["A0_plus_mel_viterbi_no_a1"] = a0v_tvs
+            attribution_controls["A0_plus_mel_viterbi_no_a1"] = {
+                "control_id": "A0_plus_mel_viterbi_no_a1",
+                "role": (
+                    "A0 Frame KD + Train-Only Mel-Viterbi (No A1; decouples Viterbi vs Block KD)"
+                ),
+                "applicable_train_mel_trials": n_train_mel_trials,
+                "n_viterbi_refined_train_trials": n_viterbi_refined,
+                "train_meta": a0v_tr_m,
+                "val_metrics": a0v_vals[0],
+                "test_metrics": a0v_tests[0],
+                "multiseed_summary": a0v_ms,
+                "bootstrap_ci95": a0v_ms["bootstrap_ci95"],
+                "delta_vs_scratch": {
+                    "val": _metric_deltas(
+                        _multiseed_mean_metric_dict(a0v_ms, "val"),
+                        _multiseed_mean_metric_dict(scratch_ms, "val"),
+                    ),
+                    "test": _metric_deltas(
+                        _multiseed_mean_metric_dict(a0v_ms, "test"),
+                        _multiseed_mean_metric_dict(scratch_ms, "test"),
+                    ),
+                    "reference": "from_scratch_causal",
+                },
+                "paired_permutation_vs_scratch": _paired_permutation_suite_summary(
+                    a0v_tvs, scratch_tvs, seed=44
+                ),
+            }
+
+        # 2. Greedy `val`-Gated Multi-Seed Cumulative Chaining (`A0 -> A1 -> A2 -> A3`)
+        # Decisions use ONLY multi-seed mean de-oracled `val_selection_score` (`0.0` test peek).
         rung_order: tuple[str, ...] = (
             "A0_v1_frame_kd",
             "A1_time_decoupled_block_kd",
@@ -1747,7 +2569,8 @@ def run_stage_m1_ablation(
         rung_descriptions: dict[str, str] = {
             "A0_v1_frame_kd": "v1 baseline frame-level 20ms KD on uniform phoneme spans",
             "A1_time_decoupled_block_kd": (
-                "Switch ONLY kd_mode='block_marginal' (Transition-Decoupled Hybrid Block-Frame KD)"
+                "Switch ONLY kd_mode='block_marginal' with consonant shielding + "
+                "prior-debiased teacher KL (tau=0.50)"
             ),
             "A2_plus_mel_viterbi_align": (
                 "Add train-only frozen v5 MelPhonemeIntelligibilityHead monotonic Viterbi spans "
@@ -1761,13 +2584,9 @@ def run_stage_m1_ablation(
 
         rung_students: dict[str, CausalDistilledIEEGStudent] = {}
         rung_records: dict[str, dict[str, Any]] = {}
+        rung_tvs: dict[str, list[dict[str, list[float]]]] = {}
+        rung_ms_map: dict[str, dict[str, Any]] = {}
 
-        a0_weights = DistillationLossWeights(
-            kd_temperature=base_temp,
-            kd_kl_weight=base_kl,
-            feat_cos_weight=base_cos,
-            kd_mode="frame",
-        )
         anchor_rung_id = "A0_v1_frame_kd"
         anchor_suite: IEEGDatasetSuite = suite
         anchor_weights: DistillationLossWeights = a0_weights
@@ -1776,8 +2595,6 @@ def run_stage_m1_ablation(
 
         for idx_r, rung_id in enumerate(rung_order):
             rung_desc = rung_descriptions[rung_id]
-            exp_id = f"m1_{canonical_key}_{rung_id}"
-            pt_p = ckpt_root / "exp_cache" / f"{exp_id}.pt"
             prev_id = rung_order[idx_r - 1] if idx_r > 0 else "from_scratch_causal"
 
             if rung_id == "A0_v1_frame_kd":
@@ -1797,6 +2614,8 @@ def run_stage_m1_ablation(
                     kd_frame_anchor=0.65,
                     kd_transition_radius=3,
                     boundary_ce_boost=2.2,
+                    shield_active_consonants=True,
+                    teacher_prior_debias_tau=0.50,
                 )
                 use_mel_aux = False
                 rung_uses_viterbi = False
@@ -1818,19 +2637,27 @@ def run_stage_m1_ablation(
                 use_mel_aux = True
                 rung_uses_viterbi = anchor_suite is aligned_suite and has_train_mel
 
-            # Fast path when A2/A3 has 0 Mel trials (Bouchard NWB has GT C->V frames, no audio Mel)
             if (
                 rung_id in ("A2_plus_mel_viterbi_align", "A3_plus_mel_flux_aux_head")
                 and not has_train_mel
             ):
                 anc_rec = rung_records[anchor_rung_id]
-                prev_val_ref = (
-                    scratch_val_m if idx_r == 0 else rung_records[prev_id]["val_metrics"]
+                anc_ms = rung_ms_map[anchor_rung_id]
+                prev_ms_val = (
+                    _multiseed_mean_metric_dict(scratch_ms, "val")
+                    if idx_r == 0
+                    else _multiseed_mean_metric_dict(rung_ms_map[prev_id], "val")
                 )
-                prev_test_ref = (
-                    scratch_test_m if idx_r == 0 else rung_records[prev_id]["test_metrics"]
+                prev_ms_test = (
+                    _multiseed_mean_metric_dict(scratch_ms, "test")
+                    if idx_r == 0
+                    else _multiseed_mean_metric_dict(rung_ms_map[prev_id], "test")
                 )
+                anc_ms_val = _multiseed_mean_metric_dict(anc_ms, "val")
+                anc_ms_test = _multiseed_mean_metric_dict(anc_ms, "test")
                 rung_students[rung_id] = rung_students[anchor_rung_id]
+                rung_tvs[rung_id] = rung_tvs[anchor_rung_id]
+                rung_ms_map[rung_id] = anc_ms
                 rung_records[rung_id] = {
                     "rung_id": rung_id,
                     "description": rung_desc,
@@ -1844,141 +2671,125 @@ def run_stage_m1_ablation(
                         "use_mel_aux_head": anchor_use_mel_aux,
                         "n_viterbi_refined_train_trials": 0,
                         "input_noise_std": 0.15,
-                        "seed": sched.seed,
+                        "seeds": list(seeds),
                     },
                     "train_meta": dict(anc_rec["train_meta"]),
                     "ins_bonus_val_calibrated": anc_rec["ins_bonus_val_calibrated"],
+                    "blank_bias_val_calibrated": anc_rec["blank_bias_val_calibrated"],
                     "val_metrics": dict(anc_rec["val_metrics"]),
                     "test_metrics": dict(anc_rec["test_metrics"]),
+                    "multiseed_summary": anc_ms,
+                    "bootstrap_ci95": anc_ms["bootstrap_ci95"],
                     "delta_vs_anchor": {
-                        "val": _metric_deltas(anc_rec["val_metrics"], anc_rec["val_metrics"]),
-                        "test": _metric_deltas(anc_rec["test_metrics"], anc_rec["test_metrics"]),
+                        "val": _metric_deltas(anc_ms_val, anc_ms_val),
+                        "test": _metric_deltas(anc_ms_test, anc_ms_test),
                         "reference": built_on,
                     },
                     "delta_vs_prev_rung": {
-                        "val": _metric_deltas(anc_rec["val_metrics"], prev_val_ref),
-                        "test": _metric_deltas(anc_rec["test_metrics"], prev_test_ref),
+                        "val": _metric_deltas(anc_ms_val, prev_ms_val),
+                        "test": _metric_deltas(anc_ms_test, prev_ms_test),
                         "reference": prev_id,
                     },
                     "delta_vs_a0_baseline": {
                         "val": _metric_deltas(
-                            anc_rec["val_metrics"],
-                            rung_records["A0_v1_frame_kd"]["val_metrics"],
+                            anc_ms_val,
+                            _multiseed_mean_metric_dict(rung_ms_map["A0_v1_frame_kd"], "val"),
                         ),
                         "test": _metric_deltas(
-                            anc_rec["test_metrics"],
-                            rung_records["A0_v1_frame_kd"]["test_metrics"],
+                            anc_ms_test,
+                            _multiseed_mean_metric_dict(rung_ms_map["A0_v1_frame_kd"], "test"),
                         ),
                     },
                     "keep_or_drop_reason": (
-                        "NO-OP (0 train trials carry mel_50; Bouchard already provides GT acoustic "
-                        f"C->V frames; retaining val-anchor {anchor_rung_id})"
+                        "NO-OP (0 train trials carry mel_50; retaining val-anchor "
+                        f"{anchor_rung_id})"
                     ),
                 }
                 continue
 
-            r_cfg = _student_cfg_for_mode(smoke=smoke, use_mel_aux_head=use_mel_aux)
-            rung_sig: dict[str, Any] = {
-                "built_on_anchor_rung": built_on,
-                "weights": asdict(rung_w),
-                "use_mel_aux_head": use_mel_aux,
-                "rung_uses_viterbi": rung_uses_viterbi,
-                "input_noise_std": 0.15,
-                "steps": sched.m1_student_steps,
-                "seed": sched.seed,
-            }
-            cached_r = _load_json_ckpt(
-                out_root, exp_id, smoke=smoke, resume=resume, expected_signature=rung_sig
-            )
-            if cached_r is not None and pt_p.exists():
-                stu_r = CausalDistilledIEEGStudent(r_cfg).to(dev)
-                stu_r.load_state_dict(
-                    torch.load(pt_p, map_location=dev, weights_only=False)["state_dict"]
-                )
-                stu_r.eval()
-                val_m = dict(cached_r["val_metrics"])
-                test_m = dict(cached_r["test_metrics"])
-                ins_b = float(cached_r["ins_bonus_val_calibrated"])
-                tr_m = dict(cached_r["train_meta"])
+            # Exact zero-redundancy reuse when A2 builds directly on A0_v1_frame_kd
+            if (
+                rung_id == "A2_plus_mel_viterbi_align"
+                and built_on == "A0_v1_frame_kd"
+                and a0_vit_cache is not None
+            ):
+                (
+                    stu_r,
+                    val_list_r,
+                    test_list_r,
+                    tv_list_r,
+                    ms_r,
+                    ins_b,
+                    blank_b,
+                    tr_m,
+                    _,
+                ) = a0_vit_cache
             else:
-                stu_r, tr_m = _train_causal_student(
-                    rung_suite.train_trials,
-                    rung_suite.val_trials,
-                    rung_suite.student_coords_n4,
-                    dev,
-                    cfg=r_cfg,
-                    weights=rung_w,
-                    steps=sched.m1_student_steps,
-                    batch_size=sched.batch_size,
-                    modality_id=mod_id,
-                    teacher_map=teacher_map,
-                    frozen_mel_phn_head=voice_ctx.mel_judge if use_mel_aux else None,
-                    input_noise_std=0.15,
-                    seed=sched.seed,
+                (
+                    stu_r,
+                    val_list_r,
+                    test_list_r,
+                    tv_list_r,
+                    ms_r,
+                    ins_b,
+                    blank_b,
+                    tr_m,
+                    _,
+                ) = _run_or_load_student_multiseed(
+                    base_exp_id=f"m1_{canonical_key}_{rung_id}",
+                    run_suite=rung_suite,
+                    run_weights=rung_w,
+                    use_mel_aux=use_mel_aux,
+                    use_teacher=True,
+                    uses_viterbi=rung_uses_viterbi,
+                    built_on_label=built_on,
+                    keep_primary_model=True,
                 )
-                val_m, test_m, ins_b = _evaluate_student_on_suite(
-                    stu_r, rung_suite, dev, vocab_prons=vocab_prons, modality_id=mod_id
-                )
-                torch.save(
-                    {
-                        "suite_name": suite.suite_name,
-                        "canonical_key": canonical_key,
-                        "rung_id": rung_id,
-                        "built_on_anchor_rung": built_on,
-                        "cfg": stu_r.cfg,
-                        "weights": rung_w,
-                        "ins_bonus": ins_b,
-                        "student_coords_n4": suite.student_coords_n4,
-                        "state_dict": stu_r.cpu().state_dict(),
-                    },
-                    pt_p,
-                )
-                stu_r = stu_r.to(dev)
-                _save_json_ckpt(
-                    out_root,
-                    exp_id,
-                    {
-                        "train_meta": tr_m,
-                        "val_metrics": val_m,
-                        "test_metrics": test_m,
-                        "ins_bonus_val_calibrated": ins_b,
-                    },
-                    smoke=smoke,
-                    config_signature=rung_sig,
-                )
+            assert stu_r is not None
+            val_mean_m = _multiseed_mean_metric_dict(ms_r, "val")
+            test_mean_m = _multiseed_mean_metric_dict(ms_r, "test")
+            cur_rank = _val_rank_tuple(val_mean_m)
 
-            cur_rank = _val_rank_tuple(val_m)
             if rung_id == "A0_v1_frame_kd":
-                anchor_val_ref = scratch_val_m
-                anchor_test_ref = scratch_test_m
-                prev_val_ref = scratch_val_m
-                prev_test_ref = scratch_test_m
+                anchor_val_ref = _multiseed_mean_metric_dict(scratch_ms, "val")
+                anchor_test_ref = _multiseed_mean_metric_dict(scratch_ms, "test")
+                anchor_tv_ref = scratch_tvs
+                prev_val_ref = anchor_val_ref
+                prev_test_ref = anchor_test_ref
                 accepted_on_val = True
                 reason = (
-                    f"INITIAL BASELINE on val: val_selection_score="
-                    f"{val_m['val_selection_score']:.4f}"
+                    f"INITIAL BASELINE on val ({len(seeds)}-seed mean): "
+                    f"val_selection_score={val_mean_m['val_selection_score']:.4f}"
                 )
             else:
-                anchor_val_ref = rung_records[built_on]["val_metrics"]
-                anchor_test_ref = rung_records[built_on]["test_metrics"]
-                prev_val_ref = rung_records[prev_id]["val_metrics"]
-                prev_test_ref = rung_records[prev_id]["test_metrics"]
+                anchor_val_ref = _multiseed_mean_metric_dict(rung_ms_map[built_on], "val")
+                anchor_test_ref = _multiseed_mean_metric_dict(rung_ms_map[built_on], "test")
+                anchor_tv_ref = rung_tvs[built_on]
+                prev_val_ref = _multiseed_mean_metric_dict(rung_ms_map[prev_id], "val")
+                prev_test_ref = _multiseed_mean_metric_dict(rung_ms_map[prev_id], "test")
                 if cur_rank < anchor_rank:
                     prev_best_sc = anchor_rank[0]
                     cur_sc = cur_rank[0]
                     accepted_on_val = True
                     reason = (
-                        f"ACCEPTED strictly on val (built on {built_on}): "
-                        f"val_selection_score/rank improved {prev_best_sc:.4f} -> {cur_sc:.4f} "
+                        f"ACCEPTED strictly on {len(seeds)}-seed mean val (built on {built_on}): "
+                        f"val_selection_score improved {prev_best_sc:.4f} -> {cur_sc:.4f} "
                         f"(delta {cur_sc - prev_best_sc:+.4f})"
                     )
                 else:
                     accepted_on_val = False
                     reason = (
-                        f"REJECTED strictly on val (built on {built_on}): "
+                        f"REJECTED strictly on {len(seeds)}-seed mean val (built on {built_on}): "
                         f"val_selection_score {cur_rank[0]:.4f} did not beat val-anchor "
                         f"{built_on} ({anchor_rank[0]:.4f})"
                     )
+
+            perm_vs_anchor = _paired_permutation_suite_summary(
+                tv_list_r, anchor_tv_ref, seed=100 + idx_r
+            )
+            perm_vs_scratch = _paired_permutation_suite_summary(
+                tv_list_r, scratch_tvs, seed=200 + idx_r
+            )
 
             rec_entry: dict[str, Any] = {
                 "rung_id": rung_id,
@@ -1994,31 +2805,40 @@ def run_stage_m1_ablation(
                     if rung_uses_viterbi
                     else 0,
                     "input_noise_std": 0.15,
-                    "seed": sched.seed,
+                    "seeds": list(seeds),
                 },
                 "train_meta": tr_m,
                 "ins_bonus_val_calibrated": ins_b,
-                "val_metrics": val_m,
-                "test_metrics": test_m,
+                "blank_bias_val_calibrated": blank_b,
+                "val_metrics": val_list_r[0],
+                "test_metrics": test_list_r[0],
+                "multiseed_summary": ms_r,
+                "bootstrap_ci95": ms_r["bootstrap_ci95"],
+                "paired_permutation_test": perm_vs_anchor,
+                "paired_permutation_vs_scratch": perm_vs_scratch,
                 "delta_vs_anchor": {
-                    "val": _metric_deltas(val_m, anchor_val_ref),
-                    "test": _metric_deltas(test_m, anchor_test_ref),
+                    "val": _metric_deltas(val_mean_m, anchor_val_ref),
+                    "test": _metric_deltas(test_mean_m, anchor_test_ref),
                     "reference": built_on,
+                    "paired_permutation_test": perm_vs_anchor,
                 },
                 "delta_vs_prev_rung": {
-                    "val": _metric_deltas(val_m, prev_val_ref),
-                    "test": _metric_deltas(test_m, prev_test_ref),
+                    "val": _metric_deltas(val_mean_m, prev_val_ref),
+                    "test": _metric_deltas(test_mean_m, prev_test_ref),
                     "reference": prev_id,
+                    "paired_permutation_test": perm_vs_anchor,
                 },
                 "delta_vs_a0_baseline": (
                     {"val": {}, "test": {}}
                     if rung_id == "A0_v1_frame_kd"
                     else {
                         "val": _metric_deltas(
-                            val_m, rung_records["A0_v1_frame_kd"]["val_metrics"]
+                            val_mean_m,
+                            _multiseed_mean_metric_dict(rung_ms_map["A0_v1_frame_kd"], "val"),
                         ),
                         "test": _metric_deltas(
-                            test_m, rung_records["A0_v1_frame_kd"]["test_metrics"]
+                            test_mean_m,
+                            _multiseed_mean_metric_dict(rung_ms_map["A0_v1_frame_kd"], "test"),
                         ),
                     }
                 ),
@@ -2031,6 +2851,8 @@ def run_stage_m1_ablation(
 
             rung_students[rung_id] = stu_r
             rung_records[rung_id] = rec_entry
+            rung_tvs[rung_id] = tv_list_r
+            rung_ms_map[rung_id] = ms_r
 
             if accepted_on_val:
                 anchor_rung_id = rung_id
@@ -2040,22 +2862,25 @@ def run_stage_m1_ablation(
                 anchor_rank = cur_rank
 
             print(
-                f"[M1 {canonical_key} | {rung_id} <- {built_on}] "
+                f"[M1 {canonical_key} | {rung_id} <- {built_on} ({len(seeds)}s)] "
                 f"{'ACCEPT' if accepted_on_val else 'REJECT'} | "
-                f"val_score={val_m['val_selection_score']:.4f} "
-                f"(val_PER={val_m['raw_per']}, val_CV_MAE={val_m['cv_boundary_mae_ms']}) | "
-                f"test_PER={test_m['raw_per']}, test_WER={test_m['decoded_text_wer']}, "
-                f"test_CV_MAE={test_m['cv_boundary_mae_ms']}",
+                f"val_score={val_mean_m['val_selection_score']:.4f} | "
+                f"test_PER={test_mean_m.get('raw_per')} "
+                f"(cal={test_mean_m.get('blank_calibrated_per')}), "
+                f"WER={test_mean_m.get('decoded_text_wer')}, "
+                f"blind_CV={test_mean_m.get('blind_cv_boundary_mae_ms')}ms",
                 flush=True,
             )
 
-        a0_rec = rung_records["A0_v1_frame_kd"]
         winning_rung_id = anchor_rung_id
         winning_student = rung_students[winning_rung_id]
         winning_rec = rung_records[winning_rung_id]
+        winning_ms = rung_ms_map[winning_rung_id]
+        winning_tvs = rung_tvs[winning_rung_id]
         winning_ins_b = float(winning_rec["ins_bonus_val_calibrated"])
+        winning_blank_b = float(winning_rec["blank_bias_val_calibrated"])
 
-        # Synthesize `v5 100h 2-Step MeanFlow` `.wav` + blind Dual-ASR WER on Scratch & Winner
+        # Canonical seed (`seeds[0]`) voice synthesis + blind Dual-ASR on Scratch & Winner
         audio_suite_dir = out_root / "audio" / canonical_key
         sp12, sp50, spro = _predict_student_with_modality(
             stu_scratch, suite.student_coords_n4, suite.test_trials, dev, modality_id=mod_id
@@ -2075,6 +2900,7 @@ def run_stage_m1_ablation(
             ins_bonus=scratch_ins_b,
             enable_asr=enable_suite_asr,
         )
+        scratch_synth_eval = {**scratch_tests[0], **scratch_synth_eval}
 
         wp12, wp50, wpro = _predict_student_with_modality(
             winning_student, suite.student_coords_n4, suite.test_trials, dev, modality_id=mod_id
@@ -2094,20 +2920,26 @@ def run_stage_m1_ablation(
             ins_bonus=winning_ins_b,
             enable_asr=enable_suite_asr,
         )
+        winning_synth_eval = {**winning_rec["test_metrics"], **winning_synth_eval}
 
-        # Save winning `.pt` (with `student_coords_n4`) + `.onnx` FP32 + `.onnx` INT8 Q8
+        # Export canonical `seed=seeds[0]` winning `.pt` + FP32 ONNX + INT8 Q8 ONNX
         win_cfg_dict = dict(winning_rec["config"])
         win_weights = anchor_weights
         win_pt_path = ckpt_root / f"{canonical_key}_winning_student.pt"
         win_blob = {
             "suite_name": suite.suite_name,
             "canonical_key": canonical_key,
+            "protocol_version": V511_PROTOCOL_VERSION,
             "winning_rung": winning_rung_id,
+            "canonical_seed": primary_seed,
             "cfg": winning_student.cfg,
             "best_distill_weights": win_weights,
             "mel_viterbi_train_aligned": bool(anchor_suite is aligned_suite and has_train_mel),
             "ins_bonus": winning_ins_b,
+            "blank_bias": winning_blank_b,
             "modality_id": mod_id,
+            "coordinate_space": suite.coordinate_space,
+            "bipolar_topology": suite.bipolar_topology,
             "student_coords_n4": suite.student_coords_n4,
             "n_raw_channels": suite.n_raw_channels,
             "n_causal_channels": suite.n_causal_channels,
@@ -2133,12 +2965,42 @@ def run_stage_m1_ablation(
             "distill_weights": asdict(win_weights),
         }
 
+        paired_tests_summary: dict[str, Any] = {
+            "winner_vs_from_scratch_causal": _paired_permutation_suite_summary(
+                winning_tvs, scratch_tvs, seed=301
+            ),
+            "winner_vs_gru_ctc_2layer_scratch": _paired_permutation_suite_summary(
+                winning_tvs, control_tvs["gru_ctc_2layer_scratch"], seed=302
+            ),
+            "A1_vs_A0": _paired_permutation_suite_summary(
+                rung_tvs["A1_time_decoupled_block_kd"],
+                rung_tvs["A0_v1_frame_kd"],
+                seed=303,
+            ),
+        }
+        if "from_scratch_plus_mel_viterbi" in control_tvs:
+            paired_tests_summary["winner_vs_from_scratch_plus_mel_viterbi"] = (
+                _paired_permutation_suite_summary(
+                    winning_tvs, control_tvs["from_scratch_plus_mel_viterbi"], seed=304
+                )
+            )
+        if "A0_plus_mel_viterbi_no_a1" in control_tvs:
+            paired_tests_summary["A2_vs_A0_plus_mel_viterbi_no_a1"] = (
+                _paired_permutation_suite_summary(
+                    rung_tvs["A2_plus_mel_viterbi_align"],
+                    control_tvs["A0_plus_mel_viterbi_no_a1"],
+                    seed=305,
+                )
+            )
+
         suites_report[canonical_key] = {
             "canonical_key": canonical_key,
             "suite_name": suite.suite_name,
             "dataset": suite.dataset,
             "subject_id": suite.subject_id,
             "modality_id": mod_id,
+            "coordinate_space": suite.coordinate_space,
+            "bipolar_topology": suite.bipolar_topology,
             "n_raw_channels": suite.n_raw_channels,
             "n_causal_channels": suite.n_causal_channels,
             "split_counts": {
@@ -2149,18 +3011,44 @@ def run_stage_m1_ablation(
             "teacher_cache_telemetry": teacher_meta,
             "from_scratch_causal_reference": {
                 "train_meta": scratch_tr_m,
-                "val_metrics": scratch_val_m,
+                "ins_bonus_val_calibrated": scratch_ins_b,
+                "blank_bias_val_calibrated": scratch_blank_b,
+                "val_metrics": scratch_vals[0],
                 "test_metrics": scratch_synth_eval,
+                "multiseed_summary": scratch_ms,
+                "bootstrap_ci95": scratch_ms["bootstrap_ci95"],
             },
+            "attribution_controls": attribution_controls,
             "rungs": [rung_records[r_id] for r_id in rung_order],
+            "multiseed_summary": {
+                "n_seeds": len(seeds),
+                "seeds": list(seeds),
+                "from_scratch_causal": scratch_ms,
+                "attribution_controls": {
+                    ck: cv["multiseed_summary"] for ck, cv in attribution_controls.items()
+                },
+                "rungs": rung_ms_map,
+            },
+            "paired_permutation_tests": paired_tests_summary,
             "val_selected_winner": {
                 "winning_rung": winning_rung_id,
-                "selection_protocol": "strict_val_only_zero_test_peeking",
-                "val_selection_score": winning_rec["val_metrics"]["val_selection_score"],
+                "selection_protocol": "strict_multiseed_val_only_deoracled_zero_test_peeking",
+                "val_selection_score": _multiseed_mean_metric_dict(winning_ms, "val").get(
+                    "val_selection_score"
+                ),
                 "val_metrics": winning_rec["val_metrics"],
+                "multiseed_summary": winning_ms,
+                "bootstrap_ci95": winning_ms["bootstrap_ci95"],
+                "paired_permutation_tests": paired_tests_summary,
                 "locked_test_v5_synthesis_eval": winning_synth_eval,
-                "delta_vs_a0_on_test": _metric_deltas(winning_synth_eval, a0_rec["test_metrics"]),
-                "delta_vs_scratch_on_test": _metric_deltas(winning_synth_eval, scratch_synth_eval),
+                "delta_vs_a0_on_test": _metric_deltas(
+                    _multiseed_mean_metric_dict(winning_ms, "test"),
+                    _multiseed_mean_metric_dict(rung_ms_map["A0_v1_frame_kd"], "test"),
+                ),
+                "delta_vs_scratch_on_test": _metric_deltas(
+                    _multiseed_mean_metric_dict(winning_ms, "test"),
+                    _multiseed_mean_metric_dict(scratch_ms, "test"),
+                ),
                 "exported_artifacts": {
                     "pt_checkpoint": _rel_path_str(win_pt_path, paths),
                     "fp32_onnx": _rel_path_str(fp32_onnx_p, paths),
@@ -2176,11 +3064,14 @@ def run_stage_m1_ablation(
 
     report = {
         "stage": "M1_controlled_cumulative_ablation",
+        "protocol_version": V511_PROTOCOL_VERSION,
         "smoke": smoke,
         "device": str(dev),
-        "seed": sched.seed,
+        "seed": primary_seed,
+        "seeds": list(seeds),
+        "bootstrap_resamples": STAT_BOOTSTRAP_RESAMPLES,
         "selection_rule": (
-            "val_per + normalized_val_cv_mae (val_cv_mae_ms / 400.0), 0.0 test peeking"
+            "multi-seed mean (val_per + blind_val_cv_mae_ms / 400.0), 0.0 test peeking"
         ),
         "winning_configs_by_suite": winning_configs_by_suite,
         "suites": suites_report,
@@ -2206,6 +3097,8 @@ def _distill_weights_from_dict(dw: dict[str, Any]) -> DistillationLossWeights:
         kd_frame_anchor=float(dw.get("kd_frame_anchor", 0.65)),
         kd_transition_radius=int(dw.get("kd_transition_radius", 3)),
         boundary_ce_boost=float(dw.get("boundary_ce_boost", 2.2)),
+        shield_active_consonants=bool(dw.get("shield_active_consonants", True)),
+        teacher_prior_debias_tau=float(dw.get("teacher_prior_debias_tau", 0.50)),
         mel_aux_weight=float(dw.get("mel_aux_weight", 0.0)),
         mel_flux_weight=float(dw.get("mel_flux_weight", 0.0)),
         mel_perceptual_weight=float(dw.get("mel_perceptual_weight", 0.0)),
@@ -2269,7 +3162,7 @@ def _select_global_m1_kd_profile(
     return default_w, True, True, "default_m1_a3_time_decoupled_v51"
 
 
-def _evaluate_rapid_calibration_v51(
+def _evaluate_rapid_calibration_v511(
     base_student: CausalDistilledIEEGStudent,
     target_suite: IEEGDatasetSuite,
     device: torch.device,
@@ -2278,29 +3171,34 @@ def _evaluate_rapid_calibration_v51(
     calib_steps: int,
     budgets: tuple[int, ...] = (10, 25),
     seed: int = 42,
-) -> dict[str, Any]:
-    """Evaluate `0-Shot` + `10 / 25`-trial coordinate-affine calibration (`rank=16`, `< 0.25%`)."""
+) -> tuple[dict[str, Any], dict[str, dict[str, list[float]]]]:
+    """Evaluate `0-Shot` + `10/25`-trial calibration with ZERO target `val` leakage.
+
+    - `zero_shot`: uses fixed default `ins_bonus=0.85, blank_bias=0.0` (0 target trials touched).
+    - `10_trials` / `25_trials`: fits coordinate-affine adapter + `ins_bonus` + `blank_bias`
+      strictly on `cal_slice = target_suite.train_trials[:n_cal]` (0 `val_trials` touched).
+    """
     mod_id = _modality_id_for_suite(target_suite)
     coords_n4 = target_suite.student_coords_n4
     coords_t = torch.from_numpy(coords_n4).to(device)
 
-    vp12_0, vp50_0, _ = _predict_student_with_modality(
-        base_student, coords_n4, target_suite.val_trials, device, modality_id=mod_id
-    )
-    ins_b0 = calibrate_ins_bonus_on_val(target_suite.val_trials, vp12_0, vp50_0, vocab_prons)
     tp12_0, tp50_0, tpro_0 = _predict_student_with_modality(
         base_student, coords_n4, target_suite.test_trials, device, modality_id=mod_id
     )
-    res: dict[str, Any] = {
-        "zero_shot": _score_decoding_metrics(
-            target_suite.test_trials,
-            tp12_0,
-            tp50_0,
-            tpro_0,
-            vocab_prons=vocab_prons,
-            ins_bonus=ins_b0,
-        ),
-    }
+    z_metrics, z_tv = _score_decoding_metrics_with_trials(
+        target_suite.test_trials,
+        tp12_0,
+        tp50_0,
+        tpro_0,
+        vocab_prons=vocab_prons,
+        ins_bonus=0.85,
+        blank_bias=0.0,
+        compute_bootstrap=True,
+    )
+    z_metrics["target_train_trials_used"] = 0
+    z_metrics["target_val_trials_touched"] = 0
+    res: dict[str, Any] = {"zero_shot": z_metrics}
+    tv_by_budget: dict[str, dict[str, list[float]]] = {"zero_shot": z_tv}
 
     w_sup = DistillationLossWeights(
         kd_kl_weight=0.0,
@@ -2352,24 +3250,55 @@ def _evaluate_rapid_calibration_v51(
 
         stu_cal.eval()
         cal_wall = round(time.perf_counter() - t_c0, 2)
-        vp12_c, vp50_c, _ = _predict_student_with_modality(
-            stu_cal, coords_n4, target_suite.val_trials, device, modality_id=mod_id
+        # Calibrate decoder biases strictly on `cal_slice` (ZERO target `val_trials` touched!)
+        cp12, cp50, _ = _predict_student_with_modality(
+            stu_cal, coords_n4, cal_slice, device, modality_id=mod_id
         )
-        ins_bc = calibrate_ins_bonus_on_val(target_suite.val_trials, vp12_c, vp50_c, vocab_prons)
+        ins_bc = calibrate_ins_bonus_on_val(cal_slice, cp12, cp50, vocab_prons)
+        blank_bc = calibrate_ctc_blank_bias_on_val(cal_slice, cp12, cp50)
+
         tp12_c, tp50_c, tpro_c = _predict_student_with_modality(
             stu_cal, coords_n4, target_suite.test_trials, device, modality_id=mod_id
         )
-        m_cal = _score_decoding_metrics(
+        m_cal, tv_cal = _score_decoding_metrics_with_trials(
             target_suite.test_trials,
             tp12_c,
             tp50_c,
             tpro_c,
             vocab_prons=vocab_prons,
             ins_bonus=ins_bc,
+            blank_bias=blank_bc,
+            compute_bootstrap=True,
         )
         m_cal["calib_wall_sec"] = cal_wall
         m_cal["trainable_param_count"] = int(sum(p.numel() for p in cal_params))
+        m_cal["target_train_trials_used"] = int(n_cal)
+        m_cal["target_val_trials_touched"] = 0
         res[f"{n_cal}_trials"] = m_cal
+        tv_by_budget[f"{n_cal}_trials"] = tv_cal
+    return res, tv_by_budget
+
+
+def _evaluate_rapid_calibration_v51(
+    base_student: CausalDistilledIEEGStudent,
+    target_suite: IEEGDatasetSuite,
+    device: torch.device,
+    *,
+    vocab_prons: Sequence[tuple[str, tuple[int, ...]]],
+    calib_steps: int,
+    budgets: tuple[int, ...] = (10, 25),
+    seed: int = 42,
+) -> dict[str, Any]:
+    """Backward-compatible wrapper around zero-val-leakage `_evaluate_rapid_calibration_v511`."""
+    res, _ = _evaluate_rapid_calibration_v511(
+        base_student,
+        target_suite,
+        device,
+        vocab_prons=vocab_prons,
+        calib_steps=calib_steps,
+        budgets=budgets,
+        seed=seed,
+    )
     return res
 
 
@@ -2382,8 +3311,10 @@ def run_stage_m2_multicohort(
     smoke: bool = False,
     resume: bool = True,
 ) -> dict[str, Any]:
-    """Stage M2A: `15`-brain (`12` Held-In -> `3` Unseen Held-Out) `3D-MNI` joint pretraining."""
+    """Stage M2A (`v5.1.1`): Multi-seed 15-brain (`12` Held-In -> `3` Unseen) joint pretraining."""
     sched = schedule or (V51SprintSchedule.for_smoke() if smoke else V51SprintSchedule())
+    seeds = _effective_seeds(sched)
+    primary_seed = seeds[0]
     dev = torch.device(
         "cuda"
         if torch.cuda.is_available()
@@ -2443,12 +3374,13 @@ def run_stage_m2_multicohort(
             "subject_id": use_s.subject_id,
             "dataset": use_s.dataset,
             "modality_id": _modality_id_for_suite(use_s),
+            "coordinate_space": use_s.coordinate_space,
+            "bipolar_topology": use_s.bipolar_topology,
             "n_raw_channels": use_s.n_raw_channels,
             "n_causal_channels": use_s.n_causal_channels,
             "n_train_trials": len(use_s.train_trials),
         }
 
-    # Verify 12 distinct Held-In brains in full cohort (`1` Angrick + `3` Bouchard + `8` Dutch)
     distinct_held_in_brains = sorted(
         {f"{s.dataset}:{s.subject_id}" for s in held_in_suites.values()}
     )
@@ -2457,7 +3389,6 @@ def run_stage_m2_multicohort(
     )
     assert set(distinct_held_in_brains).isdisjoint(set(distinct_held_out_brains))
 
-    # Group Held-In suites by brain so balanced sampling weights all 12 Held-In brains fairly
     suites_by_brain: dict[str, list[str]] = {}
     for k_s, s_obj in held_in_suites.items():
         b_id = f"{s_obj.dataset}:{s_obj.subject_id}"
@@ -2472,7 +3403,20 @@ def run_stage_m2_multicohort(
     ) -> tuple[CausalDistilledIEEGStudent, dict[str, float]]:
         pt_p = ckpt_root / "exp_cache" / f"{exp_id}.pt"
         cfg_s = _student_cfg_for_mode(smoke=smoke, use_mel_aux_head=(use_ubm_kd and m1_use_mel_aux))
-        cached = _load_json_ckpt(out_root, exp_id, smoke=smoke, resume=resume)
+        sig: dict[str, Any] = {
+            "protocol_version": V511_PROTOCOL_VERSION,
+            "use_ubm_kd": use_ubm_kd,
+            "m1_source_tag": m1_source_tag,
+            "m1_weights": asdict(m1_w) if use_ubm_kd else {},
+            "steps": sched.m2_multicohort_steps,
+            "seed": int(seed),
+            "held_in_topologies": {
+                k: s.bipolar_topology for k, s in sorted(held_in_suites.items())
+            },
+        }
+        cached = _load_json_ckpt(
+            out_root, exp_id, smoke=smoke, resume=resume, expected_signature=sig
+        )
         if cached is not None and pt_p.exists():
             stu_loaded = CausalDistilledIEEGStudent(cfg_s).to(dev)
             stu_loaded.load_state_dict(
@@ -2555,6 +3499,8 @@ def run_stage_m2_multicohort(
         torch.save(
             {
                 "exp_id": exp_id,
+                "protocol_version": V511_PROTOCOL_VERSION,
+                "seed": int(seed),
                 "held_in_brains": distinct_held_in_brains,
                 "cfg": stu.cfg,
                 "weights": w_use,
@@ -2562,254 +3508,459 @@ def run_stage_m2_multicohort(
             },
             pt_p,
         )
-        _save_json_ckpt(out_root, exp_id, {"train_meta": last_m}, smoke=smoke)
+        _save_json_ckpt(
+            out_root, exp_id, {"train_meta": last_m}, smoke=smoke, config_signature=sig
+        )
         return stu, last_m
 
-    stu_b1, b1_train_meta = _train_or_load_shared_12brain(
-        exp_id="m2a_shared_12brain_b1_no_ubm",
-        use_ubm_kd=False,
-        seed=sched.seed,
-    )
-    stu_b2, b2_train_meta = _train_or_load_shared_12brain(
-        exp_id="m2a_shared_12brain_b2_plus_ubm_v51",
-        use_ubm_kd=True,
-        seed=sched.seed,
-    )
-
+    # Train/load shared 12-brain B1 & B2 models across all seeds and evaluate unseen brains
+    b1_train_metas: list[dict[str, float]] = []
+    b2_train_metas: list[dict[str, float]] = []
     shared_pt_path = ckpt_root / "best_multicohort_12brain_student.pt"
-    torch.save(
-        {
-            "held_in_brains": distinct_held_in_brains,
-            "held_in_suites": sorted(held_in_suites),
-            "m1_kd_profile_source": m1_source_tag,
-            "cfg": stu_b2.cfg,
-            "best_distill_weights": m1_w,
-            "state_dict": copy.deepcopy(stu_b2).cpu().state_dict(),
-        },
-        shared_pt_path,
-    )
 
-    # 2. Evaluate `B0 -> B1 -> B2` on 3 unseen Held-Out brains (`GP33`, `sub-03`, `sub-08`)
-    unseen_evals: dict[str, Any] = {}
+    # Per-held-out-brain accumulators across seeds
+    ho_accum: dict[str, dict[str, dict[str, list[dict[str, Any]]]]] = {}
+    ho_tv_accum: dict[str, dict[str, dict[str, list[dict[str, list[float]]]]]] = {}
+    for ho_key in sorted(held_out_map):
+        ho_accum[ho_key] = {"B0": {}, "B1": {}, "B2": {}}
+        ho_tv_accum[ho_key] = {"B0": {}, "B1": {}, "B2": {}}
+
     scratch_cfg = _student_cfg_for_mode(smoke=smoke, use_mel_aux_head=False)
     scratch_w = DistillationLossWeights(kd_kl_weight=0.0, feat_cos_weight=0.0)
 
+    for s_idx, sd in enumerate(seeds):
+        stu_b1, b1_tm = _train_or_load_shared_12brain(
+            exp_id=f"m2a_shared_12brain_b1_no_ubm_seed{sd}",
+            use_ubm_kd=False,
+            seed=int(sd),
+        )
+        stu_b2, b2_tm = _train_or_load_shared_12brain(
+            exp_id=f"m2a_shared_12brain_b2_plus_ubm_v51_seed{sd}",
+            use_ubm_kd=True,
+            seed=int(sd),
+        )
+        b1_train_metas.append(b1_tm)
+        b2_train_metas.append(b2_tm)
+
+        if s_idx == 0:
+            torch.save(
+                {
+                    "protocol_version": V511_PROTOCOL_VERSION,
+                    "canonical_seed": int(sd),
+                    "held_in_brains": distinct_held_in_brains,
+                    "held_in_suites": sorted(held_in_suites),
+                    "m1_kd_profile_source": m1_source_tag,
+                    "cfg": stu_b2.cfg,
+                    "best_distill_weights": m1_w,
+                    "state_dict": copy.deepcopy(stu_b2).cpu().state_dict(),
+                },
+                shared_pt_path,
+            )
+
+        for ho_key, (ho_suite, _) in sorted(held_out_map.items()):
+            ho_seed_exp_id = f"m2a_unseen_{ho_key}_seed{sd}"
+            ho_sig: dict[str, Any] = {
+                "protocol_version": V511_PROTOCOL_VERSION,
+                "bipolar_topology": ho_suite.bipolar_topology,
+                "coordinate_space": ho_suite.coordinate_space,
+                "m1_source_tag": m1_source_tag,
+                "calib_steps": sched.calib_steps,
+                "seed": int(sd),
+                "zero_target_val_leakage": True,
+            }
+            cached_ho_s = _load_json_ckpt(
+                out_root, ho_seed_exp_id, smoke=smoke, resume=resume, expected_signature=ho_sig
+            )
+            if cached_ho_s is not None and "trial_vectors" in cached_ho_s:
+                b0_res = dict(cached_ho_s["B0"])
+                b1_res = dict(cached_ho_s["B1"])
+                b2_res = dict(cached_ho_s["B2"])
+                tv_pack = dict(cached_ho_s["trial_vectors"])
+            else:
+                mod_id = _modality_id_for_suite(ho_suite)
+                vocab_prons = (
+                    build_vocab_pronunciations(ho_suite.lexicon_words)
+                    if ho_suite.dataset != "Dutch-iBIDS"
+                    else []
+                )
+
+                # B0: Target-only From-Scratch under strict 10/25-trial budgets (0 val touched!)
+                b0_res = {}
+                b0_tvs: dict[str, dict[str, list[float]]] = {}
+                for n_cal, steps_b0 in (
+                    (10, sched.m2_scratch_target_10_steps),
+                    (25, sched.m2_scratch_target_25_steps),
+                ):
+                    if len(ho_suite.train_trials) < n_cal:
+                        continue
+                    cal_slice = ho_suite.train_trials[:n_cal]
+                    stu_b0, b0_tr_m = _train_causal_student(
+                        cal_slice,
+                        (),  # ZERO target val_trials touched!
+                        ho_suite.student_coords_n4,
+                        dev,
+                        cfg=scratch_cfg,
+                        weights=scratch_w,
+                        steps=steps_b0,
+                        batch_size=min(8, n_cal),
+                        modality_id=mod_id,
+                        teacher_map=None,
+                        seed=int(sd) + n_cal,
+                    )
+                    cp12, cp50, _ = _predict_student_with_modality(
+                        stu_b0, ho_suite.student_coords_n4, cal_slice, dev, modality_id=mod_id
+                    )
+                    ins_b0 = calibrate_ins_bonus_on_val(cal_slice, cp12, cp50, vocab_prons)
+                    blank_b0 = calibrate_ctc_blank_bias_on_val(cal_slice, cp12, cp50)
+                    tp12, tp50, tpro = _predict_student_with_modality(
+                        stu_b0,
+                        ho_suite.student_coords_n4,
+                        ho_suite.test_trials,
+                        dev,
+                        modality_id=mod_id,
+                    )
+                    b0_te_m, b0_tv = _score_decoding_metrics_with_trials(
+                        ho_suite.test_trials,
+                        tp12,
+                        tp50,
+                        tpro,
+                        vocab_prons=vocab_prons,
+                        ins_bonus=ins_b0,
+                        blank_bias=blank_b0,
+                        compute_bootstrap=True,
+                    )
+                    b0_te_m["train_wall_sec"] = b0_tr_m["train_wall_sec"]
+                    b0_te_m["target_train_trials_used"] = int(n_cal)
+                    b0_te_m["target_val_trials_touched"] = 0
+                    b0_res[f"{n_cal}_trials"] = b0_te_m
+                    b0_tvs[f"{n_cal}_trials"] = b0_tv
+                    del stu_b0
+
+                b1_res, b1_tvs = _evaluate_rapid_calibration_v511(
+                    stu_b1,
+                    ho_suite,
+                    dev,
+                    vocab_prons=vocab_prons,
+                    calib_steps=sched.calib_steps,
+                    budgets=(10, 25),
+                    seed=int(sd),
+                )
+                b2_res, b2_tvs = _evaluate_rapid_calibration_v511(
+                    stu_b2,
+                    ho_suite,
+                    dev,
+                    vocab_prons=vocab_prons,
+                    calib_steps=sched.calib_steps,
+                    budgets=(10, 25),
+                    seed=int(sd),
+                )
+                tv_pack = {"B0": b0_tvs, "B1": b1_tvs, "B2": b2_tvs}
+                _save_json_ckpt(
+                    out_root,
+                    ho_seed_exp_id,
+                    {"B0": b0_res, "B1": b1_res, "B2": b2_res, "trial_vectors": tv_pack},
+                    smoke=smoke,
+                    config_signature=ho_sig,
+                )
+
+            for r_tag, r_dict in (("B0", b0_res), ("B1", b1_res), ("B2", b2_res)):
+                for b_key, m_obj in r_dict.items():
+                    ho_accum[ho_key][r_tag].setdefault(b_key, []).append(m_obj)
+                    t_raw = tv_pack.get(r_tag, {}).get(b_key, {})
+                    ho_tv_accum[ho_key][r_tag].setdefault(b_key, []).append(
+                        {str(k): [float(x) for x in v] for k, v in dict(t_raw).items()}
+                    )
+
+        del stu_b1, stu_b2
+        gc.collect()
+        if dev.type == "cuda":
+            torch.cuda.empty_cache()
+
+    # Aggregate multi-seed stats for the 3 unseen Held-Out brains
+    unseen_evals: dict[str, Any] = {}
     for ho_key, (ho_suite, _) in sorted(held_out_map.items()):
-        ho_exp_id = f"m2a_unseen_{ho_key}"
-        cached_ho = _load_json_ckpt(out_root, ho_exp_id, smoke=smoke, resume=resume)
-        if cached_ho is not None and "result" in cached_ho:
-            unseen_evals[ho_key] = cached_ho["result"]
-            continue
-
         mod_id = _modality_id_for_suite(ho_suite)
-        vocab_prons = (
-            build_vocab_pronunciations(ho_suite.lexicon_words)
-            if ho_suite.dataset != "Dutch-iBIDS"
-            else []
-        )
 
-        # B0: Target-only From-Scratch under 10-trial and 25-trial calibration budgets
-        b0_res: dict[str, Any] = {}
-        for n_cal, steps_b0 in (
-            (10, sched.m2_scratch_target_10_steps),
-            (25, sched.m2_scratch_target_25_steps),
-        ):
-            if len(ho_suite.train_trials) < n_cal:
-                continue
-            stu_b0, b0_tr_m = _train_causal_student(
-                ho_suite.train_trials[:n_cal],
-                ho_suite.val_trials,
-                ho_suite.student_coords_n4,
-                dev,
-                cfg=scratch_cfg,
-                weights=scratch_w,
-                steps=steps_b0,
-                batch_size=min(8, n_cal),
-                modality_id=mod_id,
-                teacher_map=None,
-                seed=sched.seed + n_cal,
+        def _agg_rung_budgets(
+            r_tag: str,
+            _ho_key: str = ho_key,
+        ) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+            out_r: dict[str, Any] = {}
+            ms_by_b: dict[str, dict[str, Any]] = {}
+            for b_key, m_list in ho_accum[_ho_key][r_tag].items():
+                tv_list = ho_tv_accum[_ho_key][r_tag].get(b_key, [])
+                ms_b = _build_multiseed_summary(seeds, [], m_list, tv_list)
+                ms_by_b[b_key] = ms_b
+                entry_b = dict(m_list[0])
+                entry_b["multiseed_summary"] = ms_b
+                entry_b["bootstrap_ci95"] = ms_b["bootstrap_ci95"]
+                out_r[b_key] = entry_b
+            return out_r, ms_by_b
+
+        b0_out, b0_ms = _agg_rung_budgets("B0")
+        b1_out, b1_ms = _agg_rung_budgets("B1")
+        b2_out, b2_ms = _agg_rung_budgets("B2")
+
+        def _budget_delta_and_perm(
+            r_a: str,
+            r_b: str,
+            b_key: str,
+            ms_a: dict[str, Any],
+            ms_b: dict[str, Any],
+            p_seed: int,
+            _ho_key: str = ho_key,
+        ) -> dict[str, Any]:
+            if b_key not in ms_a or b_key not in ms_b:
+                return {}
+            d = _metric_deltas(
+                _multiseed_mean_metric_dict(ms_a[b_key], "test"),
+                _multiseed_mean_metric_dict(ms_b[b_key], "test"),
             )
-            _, b0_te_m, _ = _evaluate_student_on_suite(
-                stu_b0, ho_suite, dev, vocab_prons=vocab_prons, modality_id=mod_id
+            perm = _paired_permutation_suite_summary(
+                ho_tv_accum[_ho_key][r_a].get(b_key, []),
+                ho_tv_accum[_ho_key][r_b].get(b_key, []),
+                seed=p_seed,
             )
-            b0_te_m["train_wall_sec"] = b0_tr_m["train_wall_sec"]
-            b0_res[f"{n_cal}_trials"] = b0_te_m
+            return {**d, "paired_permutation_test": perm}
 
-        b1_res = _evaluate_rapid_calibration_v51(
-            stu_b1,
-            ho_suite,
-            dev,
-            vocab_prons=vocab_prons,
-            calib_steps=sched.calib_steps,
-            budgets=(10, 25),
-            seed=sched.seed,
-        )
-        b2_res = _evaluate_rapid_calibration_v51(
-            stu_b2,
-            ho_suite,
-            dev,
-            vocab_prons=vocab_prons,
-            calib_steps=sched.calib_steps,
-            budgets=(10, 25),
-            seed=sched.seed,
-        )
-
-        ho_entry: dict[str, Any] = {
+        unseen_evals[ho_key] = {
             "suite_name": ho_suite.suite_name,
             "dataset": ho_suite.dataset,
             "subject_id": ho_suite.subject_id,
             "modality_id": mod_id,
             "modality_label": "ECoG" if mod_id == 1 else "3D-sEEG",
+            "coordinate_space": ho_suite.coordinate_space,
+            "bipolar_topology": ho_suite.bipolar_topology,
             "n_raw_channels": ho_suite.n_raw_channels,
             "n_causal_channels": ho_suite.n_causal_channels,
             "num_test_trials": len(ho_suite.test_trials),
+            "zero_target_val_leakage_verified": True,
             "rungs": {
-                "B0_from_scratch_target_only": b0_res,
-                "B1_multicohort_12brain_no_ubm": b1_res,
-                "B2_multicohort_12brain_plus_ubm_v51": b2_res,
+                "B0_from_scratch_target_only": b0_out,
+                "B1_multicohort_12brain_no_ubm": b1_out,
+                "B2_multicohort_12brain_plus_ubm_v51": b2_out,
             },
             "deltas": {
-                "zero_shot_B2_vs_B1": _metric_deltas(b2_res["zero_shot"], b1_res["zero_shot"]),
-                "10_trials_B1_vs_B0": (
-                    _metric_deltas(b1_res["10_trials"], b0_res["10_trials"])
-                    if ("10_trials" in b1_res and "10_trials" in b0_res)
-                    else {}
+                "zero_shot_B2_vs_B1": _budget_delta_and_perm(
+                    "B2", "B1", "zero_shot", b2_ms, b1_ms, 501
                 ),
-                "10_trials_B2_vs_B1": (
-                    _metric_deltas(b2_res["10_trials"], b1_res["10_trials"])
-                    if ("10_trials" in b2_res and "10_trials" in b1_res)
-                    else {}
+                "10_trials_B1_vs_B0": _budget_delta_and_perm(
+                    "B1", "B0", "10_trials", b1_ms, b0_ms, 502
                 ),
-                "25_trials_B1_vs_B0": (
-                    _metric_deltas(b1_res["25_trials"], b0_res["25_trials"])
-                    if ("25_trials" in b1_res and "25_trials" in b0_res)
-                    else {}
+                "10_trials_B2_vs_B1": _budget_delta_and_perm(
+                    "B2", "B1", "10_trials", b2_ms, b1_ms, 503
                 ),
-                "25_trials_B2_vs_B1": (
-                    _metric_deltas(b2_res["25_trials"], b1_res["25_trials"])
-                    if ("25_trials" in b2_res and "25_trials" in b1_res)
-                    else {}
+                "10_trials_B2_vs_B0": _budget_delta_and_perm(
+                    "B2", "B0", "10_trials", b2_ms, b0_ms, 504
+                ),
+                "25_trials_B1_vs_B0": _budget_delta_and_perm(
+                    "B1", "B0", "25_trials", b1_ms, b0_ms, 505
+                ),
+                "25_trials_B2_vs_B1": _budget_delta_and_perm(
+                    "B2", "B1", "25_trials", b2_ms, b1_ms, 506
+                ),
+                "25_trials_B2_vs_B0": _budget_delta_and_perm(
+                    "B2", "B0", "25_trials", b2_ms, b0_ms, 507
                 ),
             },
         }
-        unseen_evals[ho_key] = ho_entry
-        _save_json_ckpt(out_root, ho_exp_id, {"result": ho_entry}, smoke=smoke)
 
-    # 3. Evaluate `Angrick (50words + SyllableRepetition)` co-training boost on `Angrick NGSLS`
+    # 3. Evaluate `Angrick (50words + SyllableRepetition)` co-training boost on `NGSLS` (multi-seed)
     ng_suite_raw, ng_cache_dir = ngsls_pair
-    cotrain_exp_id = "m2a_angrick_50w_syllables_ngsls_cotrain"
-    cached_co = _load_json_ckpt(out_root, cotrain_exp_id, smoke=smoke, resume=resume)
-    if cached_co is not None and "result" in cached_co:
-        angrick_cotrain_report = cached_co["result"]
-    else:
-        ng_use = (
-            refine_train_suite_with_mel_viterbi(ng_suite_raw, voice_ctx.mel_judge, device="cpu")
-            if (
-                m1_use_viterbi
-                and any(t.mel_norm_50hz_f16 is not None for t in ng_suite_raw.train_trials)
-            )
-            else ng_suite_raw
+    ng_use = (
+        refine_train_suite_with_mel_viterbi(ng_suite_raw, voice_ctx.mel_judge, device="cpu")
+        if (
+            m1_use_viterbi
+            and any(t.mel_norm_50hz_f16 is not None for t in ng_suite_raw.train_trials)
         )
-        if ng_use is not ng_suite_raw:
-            _assert_zero_val_test_mutation(ng_suite_raw, ng_use)
+        else ng_suite_raw
+    )
+    if ng_use is not ng_suite_raw:
+        _assert_zero_val_test_mutation(ng_suite_raw, ng_use)
 
-        ng_teachers, _ = ensure_ubm_teacher_targets(
-            ng_use,
-            ng_cache_dir,
-            out_teacher_dir=paths.processed_dir / tc_ns / "angrick_ngsls",
-            ubm_python=ubm_python,
-            worker_script=worker_script,
-            ubm_sizes=sched.ubm_sizes,
-            primary_size=sched.primary_teacher_size,
-            probe_steps=sched.ubm_heldin_probe_steps,
-            lora_steps=sched.ubm_heldin_lora_steps,
-            batch_size=sched.batch_size,
-            smoke=smoke,
-            legacy_teacher_dirs=(
-                paths.processed_dir / tc_ns / ng_suite_raw.suite_name,
-                paths.processed_dir / "ubm_teacher_caches" / ng_suite_raw.suite_name,
-                paths.processed_dir / "ubm_teacher_caches" / "angrick_ngsls",
-            ),
-        )
-        co_teachers = {**pooled_teachers, **ng_teachers}
-        ng_forbidden = {t.trial_id for t in (*ng_use.val_trials, *ng_use.test_trials)}
-        co_train_trials = (
-            *held_in_suites["angrick_50words"].train_trials,
-            *held_in_suites["angrick_syllables"].train_trials,
-            *ng_use.train_trials,
-        )
-        assert all(t.trial_id not in ng_forbidden for t in co_train_trials)
+    ng_teachers, _ = ensure_ubm_teacher_targets(
+        ng_use,
+        ng_cache_dir,
+        out_teacher_dir=paths.processed_dir / tc_ns / "angrick_ngsls",
+        ubm_python=ubm_python,
+        worker_script=worker_script,
+        ubm_sizes=sched.ubm_sizes,
+        primary_size=sched.primary_teacher_size,
+        probe_steps=sched.ubm_heldin_probe_steps,
+        lora_steps=sched.ubm_heldin_lora_steps,
+        batch_size=sched.batch_size,
+        smoke=smoke,
+        legacy_teacher_dirs=(
+            paths.processed_dir / tc_ns / ng_suite_raw.suite_name,
+            paths.processed_dir / "ubm_teacher_caches" / ng_suite_raw.suite_name,
+            paths.processed_dir / "ubm_teacher_caches" / "angrick_ngsls",
+        ),
+    )
+    co_teachers = {**pooled_teachers, **ng_teachers}
+    ng_forbidden = {t.trial_id for t in (*ng_use.val_trials, *ng_use.test_trials)}
+    co_train_trials = (
+        *held_in_suites["angrick_50words"].train_trials,
+        *held_in_suites["angrick_syllables"].train_trials,
+        *ng_use.train_trials,
+    )
+    assert all(t.trial_id not in ng_forbidden for t in co_train_trials)
+    ng_vocab = build_vocab_pronunciations(ng_use.lexicon_words)
+    co_cfg = _student_cfg_for_mode(smoke=smoke, use_mel_aux_head=m1_use_mel_aux)
 
-        ng_vocab = build_vocab_pronunciations(ng_use.lexicon_words)
-        co_cfg = _student_cfg_for_mode(smoke=smoke, use_mel_aux_head=m1_use_mel_aux)
+    single_vals: list[dict[str, Any]] = []
+    single_tests: list[dict[str, Any]] = []
+    single_tvs: list[dict[str, list[float]]] = []
+    co_vals: list[dict[str, Any]] = []
+    co_tests: list[dict[str, Any]] = []
+    co_tvs: list[dict[str, list[float]]] = []
+    ng_single_tr0: dict[str, float] = {}
+    ng_co_tr0: dict[str, float] = {}
 
-        # Single-task NGSLS baseline vs Multi-task `(50words + Syllables + NGSLS)` co-trained
-        stu_ng_single, ng_single_tr = _train_causal_student(
-            ng_use.train_trials,
-            ng_use.val_trials,
-            ng_use.student_coords_n4,
-            dev,
-            cfg=co_cfg,
-            weights=m1_w,
-            steps=sched.m2_cotrain_ngsls_steps,
-            batch_size=sched.batch_size,
-            modality_id=1,
-            teacher_map=ng_teachers,
-            frozen_mel_phn_head=voice_ctx.mel_judge if m1_use_mel_aux else None,
-            seed=sched.seed,
-        )
-        ng_single_val, ng_single_test, _ = _evaluate_student_on_suite(
-            stu_ng_single, ng_use, dev, vocab_prons=ng_vocab, modality_id=1
-        )
-
-        stu_ng_co, ng_co_tr = _train_causal_student(
-            co_train_trials,
-            ng_use.val_trials,
-            ng_use.student_coords_n4,
-            dev,
-            cfg=co_cfg,
-            weights=m1_w,
-            steps=sched.m2_cotrain_ngsls_steps,
-            batch_size=sched.batch_size,
-            modality_id=1,
-            teacher_map=co_teachers,
-            frozen_mel_phn_head=voice_ctx.mel_judge if m1_use_mel_aux else None,
-            seed=sched.seed,
-        )
-        ng_co_val, ng_co_test, _ = _evaluate_student_on_suite(
-            stu_ng_co, ng_use, dev, vocab_prons=ng_vocab, modality_id=1
-        )
-
-        angrick_cotrain_report = {
-            "target_suite": ng_use.suite_name,
-            "co_train_trial_counts": {
-                "angrick_50words_train": len(held_in_suites["angrick_50words"].train_trials),
-                "angrick_syllables_train": len(held_in_suites["angrick_syllables"].train_trials),
-                "angrick_ngsls_train": len(ng_use.train_trials),
-                "pooled_train_total": len(co_train_trials),
-            },
-            "ngsls_single_task_v51": {
-                "train_meta": ng_single_tr,
-                "val_metrics": ng_single_val,
-                "test_metrics": ng_single_test,
-            },
-            "ngsls_plus_50words_plus_syllables_cotrained_v51": {
-                "train_meta": ng_co_tr,
-                "val_metrics": ng_co_val,
-                "test_metrics": ng_co_test,
-            },
-            "delta_cotrained_vs_single_task": {
-                "val": _metric_deltas(ng_co_val, ng_single_val),
-                "test": _metric_deltas(ng_co_test, ng_single_test),
-            },
+    for s_idx, sd in enumerate(seeds):
+        cotrain_exp_id = f"m2a_angrick_50w_syllables_ngsls_cotrain_seed{sd}"
+        co_sig: dict[str, Any] = {
+            "protocol_version": V511_PROTOCOL_VERSION,
+            "bipolar_topology": ng_use.bipolar_topology,
+            "m1_source_tag": m1_source_tag,
+            "steps": sched.m2_cotrain_ngsls_steps,
+            "seed": int(sd),
         }
-        _save_json_ckpt(out_root, cotrain_exp_id, {"result": angrick_cotrain_report}, smoke=smoke)
+        cached_co = _load_json_ckpt(
+            out_root, cotrain_exp_id, smoke=smoke, resume=resume, expected_signature=co_sig
+        )
+        if cached_co is not None and "single_tv" in cached_co and "co_tv" in cached_co:
+            sv, st_m, s_tr = (
+                dict(cached_co["single_val"]),
+                dict(cached_co["single_test"]),
+                dict(cached_co["single_tr"]),
+            )
+            cv, ct_m, c_tr = (
+                dict(cached_co["co_val"]),
+                dict(cached_co["co_test"]),
+                dict(cached_co["co_tr"]),
+            )
+            s_tv = {str(k): [float(x) for x in v] for k, v in dict(cached_co["single_tv"]).items()}
+            c_tv = {str(k): [float(x) for x in v] for k, v in dict(cached_co["co_tv"]).items()}
+        else:
+            stu_ng_single, s_tr = _train_causal_student(
+                ng_use.train_trials,
+                ng_use.val_trials,
+                ng_use.student_coords_n4,
+                dev,
+                cfg=co_cfg,
+                weights=m1_w,
+                steps=sched.m2_cotrain_ngsls_steps,
+                batch_size=sched.batch_size,
+                modality_id=1,
+                teacher_map=ng_teachers,
+                frozen_mel_phn_head=voice_ctx.mel_judge if m1_use_mel_aux else None,
+                seed=int(sd),
+            )
+            sv, st_m, _, _, s_tv = _evaluate_student_on_suite_v511(
+                stu_ng_single, ng_use, dev, vocab_prons=ng_vocab, modality_id=1
+            )
+            del stu_ng_single
+
+            stu_ng_co, c_tr = _train_causal_student(
+                co_train_trials,
+                ng_use.val_trials,
+                ng_use.student_coords_n4,
+                dev,
+                cfg=co_cfg,
+                weights=m1_w,
+                steps=sched.m2_cotrain_ngsls_steps,
+                batch_size=sched.batch_size,
+                modality_id=1,
+                teacher_map=co_teachers,
+                frozen_mel_phn_head=voice_ctx.mel_judge if m1_use_mel_aux else None,
+                seed=int(sd),
+            )
+            cv, ct_m, _, _, c_tv = _evaluate_student_on_suite_v511(
+                stu_ng_co, ng_use, dev, vocab_prons=ng_vocab, modality_id=1
+            )
+            del stu_ng_co
+            _save_json_ckpt(
+                out_root,
+                cotrain_exp_id,
+                {
+                    "single_tr": s_tr,
+                    "single_val": sv,
+                    "single_test": st_m,
+                    "single_tv": s_tv,
+                    "co_tr": c_tr,
+                    "co_val": cv,
+                    "co_test": ct_m,
+                    "co_tv": c_tv,
+                },
+                smoke=smoke,
+                config_signature=co_sig,
+            )
+
+        single_vals.append(sv)
+        single_tests.append(st_m)
+        single_tvs.append(s_tv)
+        co_vals.append(cv)
+        co_tests.append(ct_m)
+        co_tvs.append(c_tv)
+        if s_idx == 0:
+            ng_single_tr0 = s_tr
+            ng_co_tr0 = c_tr
+
+    single_ms = _build_multiseed_summary(seeds, single_vals, single_tests, single_tvs)
+    co_ms = _build_multiseed_summary(seeds, co_vals, co_tests, co_tvs)
+    angrick_cotrain_report: dict[str, Any] = {
+        "target_suite": ng_use.suite_name,
+        "coordinate_space": ng_use.coordinate_space,
+        "bipolar_topology": ng_use.bipolar_topology,
+        "co_train_trial_counts": {
+            "angrick_50words_train": len(held_in_suites["angrick_50words"].train_trials),
+            "angrick_syllables_train": len(held_in_suites["angrick_syllables"].train_trials),
+            "angrick_ngsls_train": len(ng_use.train_trials),
+            "pooled_train_total": len(co_train_trials),
+        },
+        "ngsls_single_task_v51": {
+            "train_meta": ng_single_tr0,
+            "val_metrics": single_vals[0],
+            "test_metrics": single_tests[0],
+            "multiseed_summary": single_ms,
+            "bootstrap_ci95": single_ms["bootstrap_ci95"],
+        },
+        "ngsls_plus_50words_plus_syllables_cotrained_v51": {
+            "train_meta": ng_co_tr0,
+            "val_metrics": co_vals[0],
+            "test_metrics": co_tests[0],
+            "multiseed_summary": co_ms,
+            "bootstrap_ci95": co_ms["bootstrap_ci95"],
+        },
+        "delta_cotrained_vs_single_task": {
+            "val": _metric_deltas(
+                _multiseed_mean_metric_dict(co_ms, "val"),
+                _multiseed_mean_metric_dict(single_ms, "val"),
+            ),
+            "test": _metric_deltas(
+                _multiseed_mean_metric_dict(co_ms, "test"),
+                _multiseed_mean_metric_dict(single_ms, "test"),
+            ),
+            "paired_permutation_test": _paired_permutation_suite_summary(
+                co_tvs, single_tvs, seed=601
+            ),
+        },
+    }
 
     report = {
-        "stage": "M2A_15brain_3d_mni_multicohort_joint_pretraining",
+        "stage": "M2A_15brain_multicohort_joint_pretraining",
+        "protocol_version": V511_PROTOCOL_VERSION,
         "smoke": smoke,
         "device": str(dev),
-        "seed": sched.seed,
+        "seed": primary_seed,
+        "seeds": list(seeds),
+        "bootstrap_resamples": STAT_BOOTSTRAP_RESAMPLES,
+        "coordinate_space_audit_note": (
+            "Each cohort retains its native documented anatomical coordinate frame "
+            "(Angrick planar 2x8x8 cortical template mm; Bouchard NWB cortical surface or "
+            "planar 16x16 template mm; Dutch-iBIDS subject-native AC-PC mm) rather than "
+            "assuming a single unified stereotactic MNI152 transform."
+        ),
         "m1_kd_profile_source": m1_source_tag,
         "num_held_in_brains": len(distinct_held_in_brains),
         "num_held_out_unseen_brains": len(distinct_held_out_brains),
@@ -2817,8 +3968,8 @@ def run_stage_m2_multicohort(
         "held_out_unseen_brains": distinct_held_out_brains,
         "held_in_suites": held_in_summary,
         "shared_student_train_meta": {
-            "B1_no_ubm": b1_train_meta,
-            "B2_plus_ubm_v51": b2_train_meta,
+            "B1_no_ubm": b1_train_metas[0],
+            "B2_plus_ubm_v51": b2_train_metas[0],
             "shared_checkpoint": _rel_path_str(shared_pt_path, paths),
         },
         "unseen_held_out_evaluations": unseen_evals,
@@ -2839,8 +3990,10 @@ def run_stage_m2_spatial_law(
     smoke: bool = False,
     resume: bool = True,
 ) -> dict[str, Any]:
-    """Stage M2B: Physical electrode pitch scaling law (`4/8/12 mm` x `{Scratch, UBM}`)."""
+    """Stage M2B (`v5.1.1`): True 500 Hz physical 2D bipolar pitch scaling law (`4/8/12 mm`)."""
     sched = schedule or (V51SprintSchedule.for_smoke() if smoke else V51SprintSchedule())
+    seeds = _effective_seeds(sched)
+    primary_seed = seeds[0]
     dev = torch.device(
         "cuda"
         if torch.cuda.is_available()
@@ -2853,7 +4006,6 @@ def run_stage_m2_spatial_law(
     voice_ctx = _load_or_build_voice_stack(paths, dev, smoke=smoke)
     m1_suites = _resolve_m1_suites(paths, voice_ctx, smoke=smoke)
 
-    # Load per-suite winning M1 KD configuration when available
     m1_report_p = out_root / "m1_ablation_report.json"
     m1_winners_map: dict[str, Any] = {}
     if m1_report_p.exists():
@@ -2889,17 +4041,10 @@ def run_stage_m2_spatial_law(
         rows_3x2: list[dict[str, Any]] = []
         for grid_stride in (1, 2, 3):
             pitch_mm = SPATIAL_PITCH_MM_BY_STRIDE[grid_stride]
-            exp_id = f"m2b_{canonical_key}_stride{grid_stride}_{pitch_mm}mm"
-            cached_row = _load_json_ckpt(out_root, exp_id, smoke=smoke, resume=resume)
-            if cached_row is not None and "row" in cached_row:
-                rows_3x2.append(cached_row["row"])
-                continue
-
             sub_suite = subsample_ieeg_suite_spatial_pitch(base_suite, grid_stride)
             assert sub_suite.student_coords_n4.shape[0] == sub_suite.n_causal_channels
             assert sub_suite.train_trials[0].causal_50hz_f16.shape[1] == sub_suite.n_causal_channels
 
-            # Reuse `stride=1` teacher cache; extract stride-matched `train`-only UBM for `2, 3`
             legacy_t: tuple[Path, ...]
             if grid_stride == 1:
                 sub_cache_dir = base_cache_dir
@@ -2910,14 +4055,18 @@ def run_stage_m2_spatial_law(
                     paths.processed_dir / "ubm_teacher_caches" / canonical_key,
                 )
             else:
-                sub_ns = "v51_spatial_suites_smoke" if smoke else "v51_spatial_suites"
+                sub_ns = "v511_spatial_suites_smoke" if smoke else "v511_spatial_suites"
                 sub_cache_dir = (
                     paths.processed_dir / sub_ns / f"{canonical_key}_stride{grid_stride}"
                 )
                 if not (sub_cache_dir / "suite_manifest.json").exists():
                     _save_suite_cache(sub_cache_dir, sub_suite)
                 t_dir = paths.processed_dir / tc_ns / f"{canonical_key}_stride{grid_stride}"
-                legacy_t = ()
+                legacy_t = (
+                    paths.processed_dir
+                    / "ubm_teacher_caches"
+                    / f"{canonical_key}_stride{grid_stride}",
+                )
 
             teacher_map, _ = ensure_ubm_teacher_targets(
                 sub_suite,
@@ -2934,27 +4083,6 @@ def run_stage_m2_spatial_law(
                 legacy_teacher_dirs=legacy_t,
             )
 
-            # Train From-Scratch Causal at `grid_stride`
-            scratch_cfg = _student_cfg_for_mode(smoke=smoke, use_mel_aux_head=False)
-            scratch_w = DistillationLossWeights(kd_kl_weight=0.0, feat_cos_weight=0.0)
-            stu_scr, scr_tr_m = _train_causal_student(
-                sub_suite.train_trials,
-                sub_suite.val_trials,
-                sub_suite.student_coords_n4,
-                dev,
-                cfg=scratch_cfg,
-                weights=scratch_w,
-                steps=sched.m2_spatial_steps,
-                batch_size=sched.batch_size,
-                modality_id=mod_id,
-                teacher_map=None,
-                seed=sched.seed,
-            )
-            scr_val_m, scr_test_m, _ = _evaluate_student_on_suite(
-                stu_scr, sub_suite, dev, vocab_prons=vocab_prons, modality_id=mod_id
-            )
-
-            # Train Winning M1 UBM-Distilled Causal at `grid_stride`
             ubm_train_suite = (
                 refine_train_suite_with_mel_viterbi(sub_suite, voice_ctx.mel_judge, device="cpu")
                 if use_viterbi
@@ -2962,75 +4090,232 @@ def run_stage_m2_spatial_law(
             )
             if ubm_train_suite is not sub_suite:
                 _assert_zero_val_test_mutation(sub_suite, ubm_train_suite)
-            ubm_cfg = _student_cfg_for_mode(smoke=smoke, use_mel_aux_head=use_mel_aux)
-            stu_ubm, ubm_tr_m = _train_causal_student(
-                ubm_train_suite.train_trials,
-                ubm_train_suite.val_trials,
-                ubm_train_suite.student_coords_n4,
-                dev,
-                cfg=ubm_cfg,
-                weights=ubm_w,
-                steps=sched.m2_spatial_steps,
-                batch_size=sched.batch_size,
-                modality_id=mod_id,
-                teacher_map=teacher_map,
-                frozen_mel_phn_head=voice_ctx.mel_judge if use_mel_aux else None,
-                seed=sched.seed,
-            )
-            ubm_val_m, ubm_test_m, _ = _evaluate_student_on_suite(
-                stu_ubm, ubm_train_suite, dev, vocab_prons=vocab_prons, modality_id=mod_id
-            )
 
-            scr_per = scr_test_m.get("raw_per")
-            ubm_per = ubm_test_m.get("raw_per")
-            scr_wer = scr_test_m.get("decoded_text_wer")
-            ubm_wer = ubm_test_m.get("decoded_text_wer")
-            scr_cv = scr_test_m.get("cv_boundary_mae_ms")
-            ubm_cv = ubm_test_m.get("cv_boundary_mae_ms")
+            scratch_cfg = _student_cfg_for_mode(smoke=smoke, use_mel_aux_head=False)
+            scratch_w = DistillationLossWeights(kd_kl_weight=0.0, feat_cos_weight=0.0)
+            ubm_cfg = _student_cfg_for_mode(smoke=smoke, use_mel_aux_head=use_mel_aux)
+            gru_cfg = _gru_cfg_for_mode(sub_suite.n_causal_channels, smoke=smoke)
+
+            scr_vals: list[dict[str, Any]] = []
+            scr_tests: list[dict[str, Any]] = []
+            scr_tvs: list[dict[str, list[float]]] = []
+            gru_vals: list[dict[str, Any]] = []
+            gru_tests: list[dict[str, Any]] = []
+            gru_tvs: list[dict[str, list[float]]] = []
+            ubm_vals: list[dict[str, Any]] = []
+            ubm_tests: list[dict[str, Any]] = []
+            ubm_tvs: list[dict[str, list[float]]] = []
+            scr_tr0: dict[str, float] = {}
+            gru_tr0: dict[str, float] = {}
+            ubm_tr0: dict[str, float] = {}
+
+            for s_idx, sd in enumerate(seeds):
+                exp_id = f"m2b_{canonical_key}_stride{grid_stride}_{pitch_mm}mm_seed{sd}"
+                row_sig: dict[str, Any] = {
+                    "protocol_version": V511_PROTOCOL_VERSION,
+                    "bipolar_topology": sub_suite.bipolar_topology,
+                    "n_causal_channels": sub_suite.n_causal_channels,
+                    "ubm_weights": asdict(ubm_w),
+                    "use_mel_aux": use_mel_aux,
+                    "use_viterbi": use_viterbi,
+                    "steps": sched.m2_spatial_steps,
+                    "seed": int(sd),
+                }
+                cached_sd = _load_json_ckpt(
+                    out_root, exp_id, smoke=smoke, resume=resume, expected_signature=row_sig
+                )
+                if cached_sd is not None and "ubm_tv" in cached_sd and "gru_tv" in cached_sd:
+                    sv, st_m, s_tr = (
+                        dict(cached_sd["scr_val"]),
+                        dict(cached_sd["scr_test"]),
+                        dict(cached_sd["scr_tr"]),
+                    )
+                    gv, gt_m, g_tr = (
+                        dict(cached_sd["gru_val"]),
+                        dict(cached_sd["gru_test"]),
+                        dict(cached_sd["gru_tr"]),
+                    )
+                    uv, ut_m, u_tr = (
+                        dict(cached_sd["ubm_val"]),
+                        dict(cached_sd["ubm_test"]),
+                        dict(cached_sd["ubm_tr"]),
+                    )
+                    s_tv = {
+                        str(k): [float(x) for x in v] for k, v in dict(cached_sd["scr_tv"]).items()
+                    }
+                    g_tv = {
+                        str(k): [float(x) for x in v] for k, v in dict(cached_sd["gru_tv"]).items()
+                    }
+                    u_tv = {
+                        str(k): [float(x) for x in v] for k, v in dict(cached_sd["ubm_tv"]).items()
+                    }
+                else:
+                    stu_scr, s_tr = _train_causal_student(
+                        sub_suite.train_trials,
+                        sub_suite.val_trials,
+                        sub_suite.student_coords_n4,
+                        dev,
+                        cfg=scratch_cfg,
+                        weights=scratch_w,
+                        steps=sched.m2_spatial_steps,
+                        batch_size=sched.batch_size,
+                        modality_id=mod_id,
+                        teacher_map=None,
+                        seed=int(sd),
+                    )
+                    sv, st_m, _, _, s_tv = _evaluate_student_on_suite_v511(
+                        stu_scr, sub_suite, dev, vocab_prons=vocab_prons, modality_id=mod_id
+                    )
+                    del stu_scr
+
+                    gru_m, g_tr = _train_causal_gru_baseline(
+                        sub_suite.train_trials,
+                        sub_suite.val_trials,
+                        dev,
+                        cfg=gru_cfg,
+                        steps=sched.m2_spatial_steps,
+                        batch_size=sched.batch_size,
+                        seed=int(sd),
+                    )
+                    gv, gt_m, _, _, g_tv = _evaluate_student_on_suite_v511(
+                        gru_m, sub_suite, dev, vocab_prons=vocab_prons, modality_id=mod_id
+                    )
+                    del gru_m
+
+                    stu_ubm, u_tr = _train_causal_student(
+                        ubm_train_suite.train_trials,
+                        ubm_train_suite.val_trials,
+                        ubm_train_suite.student_coords_n4,
+                        dev,
+                        cfg=ubm_cfg,
+                        weights=ubm_w,
+                        steps=sched.m2_spatial_steps,
+                        batch_size=sched.batch_size,
+                        modality_id=mod_id,
+                        teacher_map=teacher_map,
+                        frozen_mel_phn_head=voice_ctx.mel_judge if use_mel_aux else None,
+                        seed=int(sd),
+                    )
+                    uv, ut_m, _, _, u_tv = _evaluate_student_on_suite_v511(
+                        stu_ubm, ubm_train_suite, dev, vocab_prons=vocab_prons, modality_id=mod_id
+                    )
+                    del stu_ubm
+
+                    _save_json_ckpt(
+                        out_root,
+                        exp_id,
+                        {
+                            "scr_tr": s_tr,
+                            "scr_val": sv,
+                            "scr_test": st_m,
+                            "scr_tv": s_tv,
+                            "gru_tr": g_tr,
+                            "gru_val": gv,
+                            "gru_test": gt_m,
+                            "gru_tv": g_tv,
+                            "ubm_tr": u_tr,
+                            "ubm_val": uv,
+                            "ubm_test": ut_m,
+                            "ubm_tv": u_tv,
+                        },
+                        smoke=smoke,
+                        config_signature=row_sig,
+                    )
+
+                scr_vals.append(sv)
+                scr_tests.append(st_m)
+                scr_tvs.append(s_tv)
+                gru_vals.append(gv)
+                gru_tests.append(gt_m)
+                gru_tvs.append(g_tv)
+                ubm_vals.append(uv)
+                ubm_tests.append(ut_m)
+                ubm_tvs.append(u_tv)
+                if s_idx == 0:
+                    scr_tr0, gru_tr0, ubm_tr0 = s_tr, g_tr, u_tr
+
+            scr_ms = _build_multiseed_summary(seeds, scr_vals, scr_tests, scr_tvs)
+            gru_ms = _build_multiseed_summary(seeds, gru_vals, gru_tests, gru_tvs)
+            ubm_ms = _build_multiseed_summary(seeds, ubm_vals, ubm_tests, ubm_tvs)
+
+            scr_m = _multiseed_mean_metric_dict(scr_ms, "test")
+            gru_m_mean = _multiseed_mean_metric_dict(gru_ms, "test")
+            ubm_m = _multiseed_mean_metric_dict(ubm_ms, "test")
+
+            def _diff_pp(a: Any, b: Any) -> float | None:
+                if a is not None and b is not None:
+                    return round((float(a) - float(b)) * 100.0, 2)
+                return None
+
+            def _diff_ms(a: Any, b: Any) -> float | None:
+                if a is not None and b is not None:
+                    return round(float(a) - float(b), 2)
+                return None
+
+            perm_vs_scr = _paired_permutation_suite_summary(
+                ubm_tvs, scr_tvs, seed=700 + grid_stride
+            )
+            perm_vs_gru = _paired_permutation_suite_summary(
+                ubm_tvs, gru_tvs, seed=750 + grid_stride
+            )
 
             row_entry: dict[str, Any] = {
                 "grid_stride": grid_stride,
                 "electrode_pitch_mm": pitch_mm,
+                "bipolar_topology": sub_suite.bipolar_topology,
+                "coordinate_space": sub_suite.coordinate_space,
                 "n_raw_channels": sub_suite.n_raw_channels,
                 "n_causal_channels": sub_suite.n_causal_channels,
+                "gru_ctc_2layer_scratch": {
+                    "train_meta": gru_tr0,
+                    "val_metrics": gru_vals[0],
+                    "test_metrics": gru_tests[0],
+                    "multiseed_summary": gru_ms,
+                    "bootstrap_ci95": gru_ms["bootstrap_ci95"],
+                },
                 "from_scratch_causal": {
-                    "train_meta": scr_tr_m,
-                    "val_metrics": scr_val_m,
-                    "test_metrics": scr_test_m,
+                    "train_meta": scr_tr0,
+                    "val_metrics": scr_vals[0],
+                    "test_metrics": scr_tests[0],
+                    "multiseed_summary": scr_ms,
+                    "bootstrap_ci95": scr_ms["bootstrap_ci95"],
                 },
                 "ubm_distilled_v51": {
-                    "train_meta": ubm_tr_m,
-                    "val_metrics": ubm_val_m,
-                    "test_metrics": ubm_test_m,
+                    "train_meta": ubm_tr0,
+                    "val_metrics": ubm_vals[0],
+                    "test_metrics": ubm_tests[0],
+                    "multiseed_summary": ubm_ms,
+                    "bootstrap_ci95": ubm_ms["bootstrap_ci95"],
                 },
                 "ubm_spatial_compensation_gain": {
-                    "per_gain_pp": (
-                        round((float(scr_per) - float(ubm_per)) * 100.0, 2)
-                        if (scr_per is not None and ubm_per is not None)
-                        else None
+                    "per_gain_pp": _diff_pp(scr_m.get("raw_per"), ubm_m.get("raw_per")),
+                    "blank_calibrated_per_gain_pp": _diff_pp(
+                        scr_m.get("blank_calibrated_per"), ubm_m.get("blank_calibrated_per")
                     ),
-                    "text_wer_gain_pp": (
-                        round((float(scr_wer) - float(ubm_wer)) * 100.0, 2)
-                        if (scr_wer is not None and ubm_wer is not None)
-                        else None
+                    "text_wer_gain_pp": _diff_pp(
+                        scr_m.get("decoded_text_wer"), ubm_m.get("decoded_text_wer")
                     ),
-                    "cv_mae_gain_ms": (
-                        round(float(scr_cv) - float(ubm_cv), 2)
-                        if (scr_cv is not None and ubm_cv is not None)
-                        else None
+                    "blind_cv_mae_gain_ms": _diff_ms(
+                        scr_m.get("blind_cv_boundary_mae_ms"),
+                        ubm_m.get("blind_cv_boundary_mae_ms"),
                     ),
-                    "vad_auroc_gain_pp": round(
-                        (float(ubm_test_m["vad_auroc"]) - float(scr_test_m["vad_auroc"])) * 100.0,
-                        2,
+                    "cv_mae_gain_ms": _diff_ms(
+                        scr_m.get("cv_boundary_mae_ms"), ubm_m.get("cv_boundary_mae_ms")
                     ),
+                    "vad_auroc_gain_pp": _diff_pp(ubm_m.get("vad_auroc"), scr_m.get("vad_auroc")),
+                    "per_gain_vs_gru_pp": _diff_pp(gru_m_mean.get("raw_per"), ubm_m.get("raw_per")),
+                    "paired_permutation_test": perm_vs_scr,
+                    "paired_permutation_vs_gru": perm_vs_gru,
                 },
             }
             rows_3x2.append(row_entry)
-            _save_json_ckpt(out_root, exp_id, {"row": row_entry}, smoke=smoke)
             print(
-                f"[M2B {canonical_key} | {pitch_mm}mm ({sub_suite.n_raw_channels}ch)] "
-                f"Scratch PER={scr_per} vs UBM v5.1 PER={ubm_per} "
-                f"(gain={row_entry['ubm_spatial_compensation_gain']['per_gain_pp']} pp)",
+                f"[M2B {canonical_key} | {pitch_mm}mm "
+                f"({sub_suite.n_raw_channels}ch, {len(seeds)}s)] "
+                f"GRU PER={gru_m_mean.get('raw_per')} | Scratch PER={scr_m.get('raw_per')} | "
+                f"UBM v5.1.1 PER={ubm_m.get('raw_per')} "
+                f"(gain={row_entry['ubm_spatial_compensation_gain']['per_gain_pp']} pp, "
+                f"p={perm_vs_scr.get('raw_per', {}).get('p_value')})",
                 flush=True,
             )
 
@@ -3039,16 +4324,24 @@ def run_stage_m2_spatial_law(
             "suite_name": base_suite.suite_name,
             "dataset": base_suite.dataset,
             "subject_id": base_suite.subject_id,
+            "coordinate_space": base_suite.coordinate_space,
             "scaling_table_3x2": rows_3x2,
         }
 
     report = {
         "stage": "M2B_physical_electrode_pitch_scaling_law",
+        "protocol_version": V511_PROTOCOL_VERSION,
         "smoke": smoke,
         "device": str(dev),
-        "seed": sched.seed,
+        "seed": primary_seed,
+        "seeds": list(seeds),
+        "bootstrap_resamples": STAT_BOOTSTRAP_RESAMPLES,
         "pitches_mm": [4, 8, 12],
         "grid_strides": [1, 2, 3],
+        "physical_bipolar_reextraction": (
+            "True physical 2D adjacent bipolar re-extraction from 500 Hz monopolar iEEG with "
+            "train-only TrainSplitScaler at every pitch (zero-row-wrap 4/8/12 mm spacing)."
+        ),
         "suites": spatial_suites_report,
     }
     (out_root / "m2_spatial_scaling_report.json").write_text(
@@ -3162,9 +4455,21 @@ def run_stage_m3_q8_audit(
     suites_q8_audit: dict[str, Any] = {}
     for canonical_key in M3_CANONICAL_SUITES:
         exp_id = f"m3_q8_parity_{canonical_key}"
-        cached_m3 = _load_json_ckpt(out_root, exp_id, smoke=smoke, resume=resume)
         fp32_p = onnx_root / f"{canonical_key}_student_fp32.onnx"
         q8_p = onnx_root / f"{canonical_key}_student_q8.onnx"
+        win_pt = torch.load(
+            ckpt_root / f"{canonical_key}_winning_student.pt",
+            map_location="cpu",
+            weights_only=False,
+        )
+        m3_sig: dict[str, Any] = {
+            "protocol_version": V511_PROTOCOL_VERSION,
+            "winning_rung": str(win_pt.get("winning_rung", "unknown")),
+            "bipolar_topology": str(win_pt.get("bipolar_topology", "unknown")),
+        }
+        cached_m3 = _load_json_ckpt(
+            out_root, exp_id, smoke=smoke, resume=resume, expected_signature=m3_sig
+        )
         if cached_m3 is not None and fp32_p.exists() and q8_p.exists() and "audit" in cached_m3:
             suites_q8_audit[canonical_key] = cached_m3["audit"]
             continue
@@ -3173,11 +4478,6 @@ def run_stage_m3_q8_audit(
         mod_id = _modality_id_for_suite(suite)
         vocab_prons = build_vocab_pronunciations(suite.lexicon_words)
 
-        win_pt = torch.load(
-            ckpt_root / f"{canonical_key}_winning_student.pt",
-            map_location="cpu",
-            weights_only=False,
-        )
         stu_cfg: CausalStudentConfig = win_pt["cfg"]
         stu = CausalDistilledIEEGStudent(stu_cfg).eval()
         stu.load_state_dict(win_pt["state_dict"])
@@ -3204,14 +4504,46 @@ def run_stage_m3_q8_audit(
                 f"Future leakage non-zero on {canonical_key}: fp32={fp32_leak}, q8={q8_leak}"
             )
 
+        # Calibrate CTC `blank_bias` strictly on `val_trials` for FP32 and Q8 independently
+        fp_v12, fp_v50, _, _ = _stream_predict_onnx_on_trials(
+            fp32_runner, suite.val_trials, measure_latency_max_trials=0
+        )
+        q8_v12, q8_v50, _, _ = _stream_predict_onnx_on_trials(
+            q8_runner, suite.val_trials, measure_latency_max_trials=0
+        )
+        fp32_blank_bias_val = calibrate_ctc_blank_bias_on_val(suite.val_trials, fp_v12, fp_v50)
+        q8_blank_bias_val = calibrate_ctc_blank_bias_on_val(suite.val_trials, q8_v12, q8_v50)
+
         fp12, fp50, fp_pro, fp_lat = _stream_predict_onnx_on_trials(fp32_runner, suite.test_trials)
         q12, q50, q_pro, q8_lat = _stream_predict_onnx_on_trials(q8_runner, suite.test_trials)
 
         fp32_eval = _score_decoding_metrics(
-            suite.test_trials, fp12, fp50, fp_pro, vocab_prons=vocab_prons, ins_bonus=ins_bonus
+            suite.test_trials,
+            fp12,
+            fp50,
+            fp_pro,
+            vocab_prons=vocab_prons,
+            ins_bonus=ins_bonus,
+            blank_bias=fp32_blank_bias_val,
         )
         q8_eval = _score_decoding_metrics(
-            suite.test_trials, q12, q50, q_pro, vocab_prons=vocab_prons, ins_bonus=ins_bonus
+            suite.test_trials,
+            q12,
+            q50,
+            q_pro,
+            vocab_prons=vocab_prons,
+            ins_bonus=ins_bonus,
+            blank_bias=q8_blank_bias_val,
+        )
+        q8_eval_fp32_bias = _score_decoding_metrics(
+            suite.test_trials,
+            q12,
+            q50,
+            q_pro,
+            vocab_prons=vocab_prons,
+            ins_bonus=ins_bonus,
+            blank_bias=fp32_blank_bias_val,
+            compute_bootstrap=False,
         )
 
         logit_diffs = [
@@ -3221,6 +4553,21 @@ def run_stage_m3_q8_audit(
         ]
         fp_per = float(fp32_eval["raw_per"]) if fp32_eval["raw_per"] is not None else 0.0
         q_per = float(q8_eval["raw_per"]) if q8_eval["raw_per"] is not None else 0.0
+        fp_cal_per = (
+            float(fp32_eval["blank_calibrated_per"])
+            if fp32_eval["blank_calibrated_per"] is not None
+            else fp_per
+        )
+        q_cal_per = (
+            float(q8_eval["blank_calibrated_per"])
+            if q8_eval["blank_calibrated_per"] is not None
+            else q_per
+        )
+        q_cal_fp32bias_per = (
+            float(q8_eval_fp32_bias["blank_calibrated_per"])
+            if q8_eval_fp32_bias["blank_calibrated_per"] is not None
+            else q_per
+        )
         fp_wer = (
             float(fp32_eval["decoded_text_wer"])
             if fp32_eval["decoded_text_wer"] is not None
@@ -3231,6 +4578,8 @@ def run_stage_m3_q8_audit(
         )
 
         per_abs_pp = round(abs(q_per - fp_per) * 100.0, 4)
+        cal_per_abs_pp = round(abs(q_cal_per - fp_cal_per) * 100.0, 4)
+        cal_per_transfer_abs_pp = round(abs(q_cal_fp32bias_per - fp_cal_per) * 100.0, 4)
         wer_abs_pp = round(abs(q_wer - fp_wer) * 100.0, 4)
         total_ref_phns = sum(
             len([int(x) for x in tr.phoneme_ids_ctc if 0 < int(x) < B2T_SIL_ID])
@@ -3242,6 +4591,8 @@ def run_stage_m3_q8_audit(
             "canonical_key": canonical_key,
             "suite_name": suite.suite_name,
             "winning_rung": str(win_pt.get("winning_rung", "unknown")),
+            "bipolar_topology": suite.bipolar_topology,
+            "coordinate_space": suite.coordinate_space,
             "num_test_trials": len(suite.test_trials),
             "total_test_ref_phonemes": total_ref_phns,
             "single_phoneme_quantum_pp": min_phn_step_pp,
@@ -3261,39 +4612,56 @@ def run_stage_m3_q8_audit(
                 "q8_p50_ms": round(float(np.median(q8_lat)), 3) if q8_lat else 0.0,
                 "q8_p95_ms": round(float(np.percentile(q8_lat, 95)), 3) if q8_lat else 0.0,
             },
+            "val_calibrated_blank_bias": {
+                "fp32_blank_bias_val": fp32_blank_bias_val,
+                "q8_blank_bias_val": q8_blank_bias_val,
+            },
             "fp32_test_metrics": fp32_eval,
             "q8_int8_test_metrics": q8_eval,
+            "q8_int8_with_fp32_val_blank_bias_per": round(q_cal_fp32bias_per, 4),
             "parity_deltas": {
                 "logit_50hz_rms_diff": round(float(np.mean(logit_diffs)), 5)
                 if logit_diffs
                 else 0.0,
                 "per_signed_delta_pp": round((q_per - fp_per) * 100.0, 4),
                 "per_abs_delta_pp": per_abs_pp,
+                "blank_calibrated_per_signed_delta_pp": round((q_cal_per - fp_cal_per) * 100.0, 4),
+                "blank_calibrated_per_abs_delta_pp": cal_per_abs_pp,
+                "blank_calibrated_per_fp32bias_transfer_abs_delta_pp": cal_per_transfer_abs_pp,
                 "wer_signed_delta_pp": round((q_wer - fp_wer) * 100.0, 4),
                 "wer_abs_delta_pp": wer_abs_pp,
                 "threshold_pp": 0.50,
                 "assert_per_delta_le_0_50pp": bool(per_abs_pp <= 0.50),
+                "assert_blank_calibrated_per_delta_le_0_50pp": bool(cal_per_abs_pp <= 0.50),
                 "assert_wer_delta_le_0_50pp": bool(wer_abs_pp <= 0.50),
             },
         }
         suites_q8_audit[canonical_key] = audit_item
-        _save_json_ckpt(out_root, exp_id, {"audit": audit_item}, smoke=smoke)
+        _save_json_ckpt(
+            out_root, exp_id, {"audit": audit_item}, smoke=smoke, config_signature=m3_sig
+        )
         print(
             f"[M3 Q8 {canonical_key}] FP32={q_sizes['fp32_mb']:.2f}MB -> "
             f"Q8={q_sizes['q8_mb']:.2f}MB ({q_sizes['compression_ratio']:.2f}x) | "
             f"P50={audit_item['single_core_cpu_step_latency_ms']['q8_p50_ms']:.3f}ms | "
-            f"|ΔPER|={per_abs_pp:.3f}pp, |ΔWER|={wer_abs_pp:.3f}pp",
+            f"|ΔRawPER|={per_abs_pp:.3f}pp, |ΔCalPER|={cal_per_abs_pp:.3f}pp, "
+            f"|ΔWER|={wer_abs_pp:.3f}pp",
             flush=True,
         )
 
     all_per_deltas = [
         float(v["parity_deltas"]["per_abs_delta_pp"]) for v in suites_q8_audit.values()
     ]
+    all_cal_per_deltas = [
+        float(v["parity_deltas"]["blank_calibrated_per_abs_delta_pp"])
+        for v in suites_q8_audit.values()
+    ]
     all_wer_deltas = [
         float(v["parity_deltas"]["wer_abs_delta_pp"]) for v in suites_q8_audit.values()
     ]
     m3_report: dict[str, Any] = {
         "stage": "M3_fp32_to_int8_q8_numerical_and_perceptual_parity_audit",
+        "protocol_version": V511_PROTOCOL_VERSION,
         "smoke": smoke,
         "ort_intra_op_threads": 1,
         "parity_threshold_pp": 0.50,
@@ -3304,9 +4672,12 @@ def run_stage_m3_q8_audit(
             ),
             "mean_per_abs_delta_pp": round(float(np.mean(all_per_deltas)), 4),
             "max_per_abs_delta_pp": round(float(np.max(all_per_deltas)), 4),
+            "mean_blank_calibrated_per_abs_delta_pp": round(float(np.mean(all_cal_per_deltas)), 4),
+            "max_blank_calibrated_per_abs_delta_pp": round(float(np.max(all_cal_per_deltas)), 4),
             "mean_wer_abs_delta_pp": round(float(np.mean(all_wer_deltas)), 4),
             "max_wer_abs_delta_pp": round(float(np.max(all_wer_deltas)), 4),
             "all_suites_per_le_0_50pp": all(d <= 0.50 for d in all_per_deltas),
+            "all_suites_blank_calibrated_per_le_0_50pp": all(d <= 0.50 for d in all_cal_per_deltas),
             "all_suites_wer_le_0_50pp": all(d <= 0.50 for d in all_wer_deltas),
         },
         "suites": suites_q8_audit,
@@ -3321,16 +4692,26 @@ def run_stage_m3_q8_audit(
 def _write_v51_master_audit_report(out_root: Path, *, smoke: bool) -> dict[str, Any]:
     """Assemble unified `v51_master_audit_report.json` across all completed stages."""
     master: dict[str, Any] = {
-        "version": "NeuroFlow-Voice v5.1 x Meta Universal Brain Clinical iEEG Audit",
+        "version": (
+            "NeuroFlow-Voice v5.1.1 x Meta Universal Brain Clinical iEEG Audit (Plan B Hardened)"
+        ),
+        "protocol_version": V511_PROTOCOL_VERSION,
         "acoustic_prior_locked": (
             "TYTYZhu/NeuroFlow-Voice-v5 (LibriTTS-R 100h, 160-spk 2-Step MeanFlow, 100% Frozen)"
         ),
         "smoke": smoke,
         "zero_leakage_invariants": {
+            "ecog_2d_bipolar_topology": "zero_row_wrap_2d_adjacent_physical_bipolar_4_8_12mm",
+            "spatial_pitch_reextraction": "500hz_monopolar_reextracted_per_pitch_train_only_scaler",
+            "coordinate_space_honesty": "native_documented_frame_per_cohort_no_fake_mni",
             "teacher_targets_split": "train_only_verified_disjoint_from_val_test",
             "mel_viterbi_alignment_split": "train_only_verified_bitwise_untouched_val_test",
             "mel_flux_aux_head_scope": "train_forward_batch_only_excluded_from_step_and_onnx",
-            "hyperparameter_and_rung_selection": "val_split_only_zero_test_peeking",
+            "hyperparameter_and_rung_selection": (
+                "multiseed_val_split_deoracled_blind_cv_zero_test_peeking"
+            ),
+            "unseen_brain_calibration": "zero_shot_0_target_trials_few_shot_0_target_val_touched",
+            "statistical_rigor": "5_seeds_plus_10000_bootstrap_ci95_and_paired_permutation_pvalues",
         },
         "stages": {},
     }

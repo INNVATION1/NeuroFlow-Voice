@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from neuroflow.ubm_ieeg.causal_distill_student import (
+    CONSONANT_B2T_IDS,
+    VOWEL_B2T_IDS,
     CausalDistilledIEEGStudent,
     CausalStudentConfig,
     DistillationLossWeights,
@@ -10,6 +12,11 @@ from neuroflow.ubm_ieeg.causal_distill_student import (
     StudentBatchOutput,
     StudentStepOutput,
     compute_causal_distillation_loss,
+)
+from neuroflow.ubm_ieeg.causal_gru_baseline import (
+    CausalGRUBaselineConfig,
+    CausalGRUBaselineState,
+    CausalGRUCTCIeegBaseline,
 )
 from neuroflow.ubm_ieeg.datasets_ieeg import (
     ALL_BOUCHARD_IDS,
@@ -26,8 +33,10 @@ from neuroflow.ubm_ieeg.datasets_ieeg import (
     build_or_load_dutch10_v5_suites,
     causal_preprocess_ubm_500hz_unscaled,
     download_angrick2025_osf,
+    dutch_word_to_b2t_phonemes,
     english_text_to_b2t_phonemes,
     subsample_ieeg_suite_spatial_pitch,
+    upgrade_suite_to_physical_2d_bipolar,
 )
 from neuroflow.ubm_ieeg.mel_forced_align import (
     align_trial_mel_phonemes_viterbi,
@@ -60,14 +69,28 @@ from neuroflow.ubm_ieeg.v51_ablation_runner import (
     run_stage_m3_q8_audit,
     run_v51_sprint_pipeline,
 )
+from neuroflow.ubm_ieeg.v51_stats_and_diagnostics import (
+    aggregate_multiseed_metrics,
+    bootstrap_confidence_interval,
+    calibrate_ctc_blank_bias_on_val,
+    compute_prediction_diversity_diagnostics,
+    ctc_greedy_decode_with_blank_bias,
+    estimate_blind_cv_boundary_50hz,
+    paired_permutation_pvalue,
+)
 
 __all__ = [
     "ALL_BOUCHARD_IDS",
     "ALL_DUTCH_IDS",
+    "CONSONANT_B2T_IDS",
     "DUTCH_HELDOUT_IDS",
     "UBM_IEEG_FS_HZ",
     "UBM_POSITION_FACTOR_MM_TO_SCALED_M",
+    "VOWEL_B2T_IDS",
     "CausalDistilledIEEGStudent",
+    "CausalGRUBaselineConfig",
+    "CausalGRUBaselineState",
+    "CausalGRUCTCIeegBaseline",
     "CausalStudentConfig",
     "DistillationLossWeights",
     "IEEGDatasetSuite",
@@ -82,21 +105,29 @@ __all__ = [
     "UBMSpatialTemporalBridge",
     "V51SprintSchedule",
     "ZeroInitLoRALinear",
+    "aggregate_multiseed_metrics",
     "align_trial_mel_phonemes_viterbi",
     "benchmark_causal_student_cpu_onnx_closed_loop",
+    "bootstrap_confidence_interval",
     "build_or_load_angrick2025_suites",
     "build_or_load_angrick2025_syllables_suite",
     "build_or_load_bouchard2013_suites",
     "build_or_load_dutch10_v5_suites",
     "build_vocab_pronunciations",
+    "calibrate_ctc_blank_bias_on_val",
     "causal_preprocess_ubm_500hz_unscaled",
     "compute_causal_distillation_loss",
+    "compute_prediction_diversity_diagnostics",
+    "ctc_greedy_decode_with_blank_bias",
     "download_angrick2025_osf",
+    "dutch_word_to_b2t_phonemes",
     "english_text_to_b2t_phonemes",
     "ensure_ubm_teacher_targets",
+    "estimate_blind_cv_boundary_50hz",
     "inject_ubm_lora",
     "load_frozen_v5_voice_stack",
     "logits_and_prosody_to_sappi_50hz",
+    "paired_permutation_pvalue",
     "quantize_student_onnx_int8",
     "refine_train_suite_with_mel_viterbi",
     "run_phase1_and_phase2_pipeline",
@@ -108,4 +139,5 @@ __all__ = [
     "subsample_ieeg_suite_spatial_pitch",
     "synthesize_and_score_predictions",
     "train_causal_student_on_suite",
+    "upgrade_suite_to_physical_2d_bipolar",
 ]

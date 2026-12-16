@@ -833,9 +833,9 @@ def _build_m1_audit_row(
 ) -> tuple[dict[str, str], bool]:
     """Build one M1 audit row supporting both `v5.1.0` single-seed and `v5.1.1` Plan B stats."""
     containers: tuple[Mapping[str, Any] | None, ...] = (
-        test_metrics,
-        entry_obj,
         ms_obj,
+        entry_obj,
+        test_metrics,
         delta_obj if isinstance(delta_obj, Mapping) else None,
     )
     raw_v, raw_s, raw_n = _extract_metric_stat(test_metrics, ms_obj, "raw_per")
@@ -1109,9 +1109,9 @@ def compile_ablation_audit_payload(
                     )
                     ub_ci = _extract_bootstrap_ci95(
                         (
-                            ub_m if isinstance(ub_m, Mapping) else None,
-                            ub_t if isinstance(ub_t, Mapping) else None,
                             ub_ms if isinstance(ub_ms, Mapping) else None,
+                            ub_t if isinstance(ub_t, Mapping) else None,
+                            ub_m if isinstance(ub_m, Mapping) else None,
                         ),
                         "raw_per",
                     )
@@ -1256,7 +1256,7 @@ def compile_ablation_audit_payload(
                         "blank_calibrated_per",
                     )
                     b2_ci = _extract_bootstrap_ci95(
-                        (m_b2, ms_b2 if isinstance(ms_b2, Mapping) else None),
+                        (ms_b2 if isinstance(ms_b2, Mapping) else None, m_b2),
                         "raw_per",
                     )
                     d_cmp = (
