@@ -787,7 +787,7 @@ export function renderLatencyChart(canvas, telemetryFrames, budgetMs = 20.0) {
 }
 
 // ============================================================================
-// v5.1 Clinical iEEG Causal Decoding & 50 FPS 3D MNI Cortical Heatmap Engine
+// v5.1 Clinical iEEG Causal Decoding & 50 FPS 3D Cortical Grid / Stereotactic Heatmap
 // ============================================================================
 
 export function logAddExp(a, b) {
@@ -990,14 +990,82 @@ export function estimateCvTransitionFrame50Hz(logits50List, phnIds, gtCvFrame50H
   return bestB;
 }
 
+export const COORDINATE_SPACE_INFO = {
+  t15_utah: {
+    coordinate_space: "utah_precentral_template_mm",
+    coordinate_space_label: "Canonical Left Precentral Gyrus Template (4×64 Utah, 0.4 mm pitch)",
+    tooltipPrefix: "Template (mm)",
+    shortTag: "Utah Template",
+  },
+  angrick_50words: {
+    coordinate_space: "planar_2x8x8_cortical_template_mm",
+    coordinate_space_label:
+      "Canonical Left-vSMC Planar 2x8x8 Grid Template (mm, 4 mm 2D local bipolar)",
+    tooltipPrefix: "Grid Template (mm)",
+    shortTag: "2×8×8 Template",
+  },
+  bouchard_EC2: {
+    coordinate_space: "nwb_cortical_or_planar_16x16_template_mm",
+    coordinate_space_label:
+      "NWB Cortical Surface / Planar 16x16 vSMC Grid (mm, 4 mm 2D local bipolar)",
+    tooltipPrefix: "Cortical/Grid (mm)",
+    shortTag: "NWB / 16×16 Grid",
+  },
+  dutch_seeg: {
+    coordinate_space: "subject_native_acpc_mm",
+    coordinate_space_label: "Subject-Native AC-PC Stereotactic Coordinates (mm)",
+    tooltipPrefix: "Subject AC-PC (mm)",
+    shortTag: "AC-PC mm",
+  },
+};
+
+export function getCoordinateSpaceInfo(modalityKey, overrideMeta = null) {
+  const base =
+    COORDINATE_SPACE_INFO[modalityKey] ||
+    (String(modalityKey || "").toLowerCase().startsWith("dutch")
+      ? COORDINATE_SPACE_INFO.dutch_seeg
+      : {
+          coordinate_space: "cortical_template_or_acpc_mm",
+          coordinate_space_label: "3D Cortical Grid / Stereotactic Heatmap (Template & AC-PC mm)",
+          tooltipPrefix: "Coord (mm)",
+          shortTag: "Template/AC-PC",
+        });
+  if (!overrideMeta) return base;
+  const cs = overrideMeta.coordinate_space || base.coordinate_space;
+  const csLabel = overrideMeta.coordinate_space_label || base.coordinate_space_label;
+  let tooltipPrefix = base.tooltipPrefix;
+  let shortTag = base.shortTag;
+  if (cs === "subject_native_acpc_mm") {
+    tooltipPrefix = "Subject AC-PC (mm)";
+    shortTag = "AC-PC mm";
+  } else if (cs === "planar_2x8x8_cortical_template_mm") {
+    tooltipPrefix = "Grid Template (mm)";
+    shortTag = "2×8×8 Template";
+  } else if (
+    cs === "nwb_cortical_or_planar_16x16_template_mm" ||
+    cs === "nwb_cortical_surface_mm" ||
+    cs === "planar_16x16_cortical_template_mm"
+  ) {
+    tooltipPrefix = "Cortical/Grid (mm)";
+    shortTag = "NWB / 16×16 Grid";
+  }
+  return {
+    coordinate_space: cs,
+    coordinate_space_label: csLabel,
+    tooltipPrefix,
+    shortTag,
+  };
+}
+
 /**
- * Build canonical 3D MNI `(x, y, z)` mm coordinates + labels for any of the 3 cortical modalities
- * when `electrodes_mni_mm` is not explicitly attached to the manifest.
+ * Build canonical 3D `(x, y, z)` mm coordinates & zero-row-wrap 2D physical bipolar labels
+ * for any of the 3 cortical modalities when `electrodes_mni_mm` is not attached to the manifest.
+ * Preserves legacy `trueMni` key for backward compatibility with existing plot consumers.
  */
 export function buildCanonicalElectrodesMni(modalityKey) {
   const out = [];
   if (modalityKey === "t15_utah") {
-    // 4 x 64-ch intracortical Utah arrays in left precentral gyrus (v6v, M1/4, 55b, d6v)
+    // 4 x 64-ch intracortical Utah arrays in left precentral gyrus template (v6v, M1/4, 55b, d6v)
     const arrays = [
       { tag: "v6v", cx: -57.5, cy: 4.0, cz: 22.0, pitchVis: 1.55, pitchTrue: 0.4 },
       { tag: "M1v", cx: -55.0, cy: -8.0, cz: 31.0, pitchVis: 1.55, pitchTrue: 0.4 },
@@ -1032,10 +1100,11 @@ export function buildCanonicalElectrodesMni(modalityKey) {
   }
 
   if (modalityKey === "angrick_50words") {
-    // Exact match to `_build_angrick_128ch_anatomical_coords()` in `datasets_ieeg.py` (126 bipolar pairs)
+    // Canonical Left-vSMC Planar 2x8x8 Grid Template (mm, 4 mm 2D local bipolar):
+    // 56 horizontal row-adjacent + 7 vertical col-0 pairs per 8x8 grid = 126 pairs (0 cross-row wraps)
     const grids = [
-      { prefix: "GA", baseIdx: 1, cx: -56.0, cy: -8.0, cz: 28.0 },
-      { prefix: "GB", baseIdx: 1, cx: -46.0, cy: -18.0, cz: 54.0 },
+      { prefix: "GA", label: "Ventral 8x8 (4mm 2D)", cx: -56.0, cy: -8.0, cz: 28.0 },
+      { prefix: "GB", label: "Dorsal 8x8 (4mm 2D)", cx: -46.0, cy: -18.0, cz: 54.0 },
     ];
     for (const g of grids) {
       const contacts = [];
@@ -1044,24 +1113,45 @@ export function buildCanonicalElectrodesMni(modalityKey) {
           contacts.push([g.cx, g.cy + (r - 3.5) * 4.0, g.cz + (c - 3.5) * 4.0]);
         }
       }
-      for (let i = 0; i < 63; i++) {
-        const mx = 0.5 * (contacts[i][0] + contacts[i + 1][0]);
-        const my = 0.5 * (contacts[i][1] + contacts[i + 1][1]);
-        const mz = 0.5 * (contacts[i][2] + contacts[i + 1][2]);
+      // 56 horizontal row-adjacent pairs: (r, c+1) - (r, c)
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 7; c++) {
+          const locMinus = r * 8 + c;
+          const locPlus = r * 8 + (c + 1);
+          const mx = Number((0.5 * (contacts[locPlus][0] + contacts[locMinus][0])).toFixed(2));
+          const my = Number((0.5 * (contacts[locPlus][1] + contacts[locMinus][1])).toFixed(2));
+          const mz = Number((0.5 * (contacts[locPlus][2] + contacts[locMinus][2])).toFixed(2));
+          out.push({
+            id: `${g.prefix}${locPlus + 1}-${g.prefix}${locMinus + 1}`,
+            x: mx,
+            y: my,
+            z: mz,
+            trueMni: [mx, my, mz],
+            grid: g.label,
+          });
+        }
+      }
+      // 7 vertical col-0 pairs: (r+1, 0) - (r, 0)
+      for (let r = 0; r < 7; r++) {
+        const locMinus = r * 8;
+        const locPlus = (r + 1) * 8;
+        const mx = Number((0.5 * (contacts[locPlus][0] + contacts[locMinus][0])).toFixed(2));
+        const my = Number((0.5 * (contacts[locPlus][1] + contacts[locMinus][1])).toFixed(2));
+        const mz = Number((0.5 * (contacts[locPlus][2] + contacts[locMinus][2])).toFixed(2));
         out.push({
-          id: `${g.prefix}${i + 1}-${g.prefix}${i + 2}`,
+          id: `${g.prefix}${locPlus + 1}-${g.prefix}${locMinus + 1}`,
           x: mx,
           y: my,
           z: mz,
           trueMni: [mx, my, mz],
-          grid: g.prefix === "GA" ? "Ventral 8x8" : "Dorsal 8x8",
+          grid: g.label,
         });
       }
     }
     return out;
   }
 
-  // `bouchard_EC2`: 16x16 high-density 4 mm vSMC ECoG grid (255 bipolar pairs)
+  // `bouchard_EC2`: 16x16 high-density 4 mm vSMC ECoG grid (240 horizontal + 15 vertical col-0 = 255 pairs)
   const raw256 = [];
   for (let r = 0; r < 16; r++) {
     for (let c = 0; c < 16; c++) {
@@ -1072,23 +1162,44 @@ export function buildCanonicalElectrodesMni(modalityKey) {
       raw256.push([x, y, z]);
     }
   }
-  for (let i = 0; i < 255; i++) {
-    const mx = Number((0.5 * (raw256[i][0] + raw256[i + 1][0])).toFixed(1));
-    const my = Number((0.5 * (raw256[i][1] + raw256[i + 1][1])).toFixed(1));
-    const mz = Number((0.5 * (raw256[i][2] + raw256[i + 1][2])).toFixed(1));
+  // 240 horizontal row-adjacent pairs: (r, c+1) - (r, c)
+  for (let r = 0; r < 16; r++) {
+    for (let c = 0; c < 15; c++) {
+      const locMinus = r * 16 + c;
+      const locPlus = r * 16 + (c + 1);
+      const mx = Number((0.5 * (raw256[locPlus][0] + raw256[locMinus][0])).toFixed(1));
+      const my = Number((0.5 * (raw256[locPlus][1] + raw256[locMinus][1])).toFixed(1));
+      const mz = Number((0.5 * (raw256[locPlus][2] + raw256[locMinus][2])).toFixed(1));
+      out.push({
+        id: `G${locPlus + 1}-G${locMinus + 1}`,
+        x: mx,
+        y: my,
+        z: mz,
+        trueMni: [mx, my, mz],
+        grid: "vSMC 16x16 (4mm 2D)",
+      });
+    }
+  }
+  // 15 vertical col-0 pairs: (r+1, 0) - (r, 0)
+  for (let r = 0; r < 15; r++) {
+    const locMinus = r * 16;
+    const locPlus = (r + 1) * 16;
+    const mx = Number((0.5 * (raw256[locPlus][0] + raw256[locMinus][0])).toFixed(1));
+    const my = Number((0.5 * (raw256[locPlus][1] + raw256[locMinus][1])).toFixed(1));
+    const mz = Number((0.5 * (raw256[locPlus][2] + raw256[locMinus][2])).toFixed(1));
     out.push({
-      id: `G${i + 1}-G${i + 2}`,
+      id: `G${locPlus + 1}-G${locMinus + 1}`,
       x: mx,
       y: my,
       z: mz,
       trueMni: [mx, my, mz],
-      grid: "vSMC 16x16 (4mm)",
+      grid: "vSMC 16x16 (4mm 2D)",
     });
   }
   return out;
 }
 
-// Left-hemisphere lateral MNI cortical silhouette & major sulcal polylines (in MNI mm)
+// Canonical left-hemisphere lateral cortical silhouette & major sulcal reference polylines (mm)
 const LEFT_PIAL_OUTER_MNI = [
   [-38, 68, -8], [-44, 66, 12], [-46, 56, 32], [-44, 38, 52], [-40, 14, 68],
   [-38, -14, 74], [-40, -42, 70], [-44, -68, 56], [-46, -88, 34], [-44, -98, 10],
@@ -1121,7 +1232,7 @@ function hgZScoreColor(z) {
 }
 
 /**
- * Interactive 50 FPS 3D MNI Cortical Electrode Heatmap Canvas Controller.
+ * Interactive 50 FPS 3D Cortical Grid / Stereotactic Heatmap (Template & AC-PC mm) Canvas Controller.
  * Synchronizes frame-by-frame (`20 ms`) with live ONNX Runtime Web inference and `<audio>` playback.
  */
 export class CorticalMni3DViewer {
@@ -1130,6 +1241,7 @@ export class CorticalMni3DViewer {
     this.tooltipEl = tooltipEl;
     this.onScrubFrame = onScrubFrame;
     this.modalityKey = "t15_utah";
+    this.coordInfo = getCoordinateSpaceInfo("t15_utah");
     this.electrodes = buildCanonicalElectrodesMni("t15_utah");
     this.hgFrames = []; // Array<Float32Array> length T_50, each length N_elec
     this.lmpFrames = []; // Optional Array<Float32Array>
@@ -1156,8 +1268,9 @@ export class CorticalMni3DViewer {
     this.render();
   }
 
-  setModality(modalityKey, customElectrodes = null) {
+  setModality(modalityKey, customElectrodes = null, coordMeta = null) {
     this.modalityKey = modalityKey;
+    this.coordInfo = getCoordinateSpaceInfo(modalityKey, coordMeta);
     if (customElectrodes && customElectrodes.length > 0) {
       this.electrodes = customElectrodes.map((e, i) => ({
         id: e.id || `CH-${i + 1}`,
@@ -1210,7 +1323,7 @@ export class CorticalMni3DViewer {
   }
 
   _projectMni(x, y, z, W, H) {
-    // Center around left sensorimotor cortex MNI (-50, -10, +28)
+    // Center around canonical left sensorimotor cortex reference (-50, -10, +28) mm
     const dx = x - -50.0;
     const dy = y - -10.0;
     const dz = z - 28.0;
@@ -1336,12 +1449,13 @@ export class CorticalMni3DViewer {
     const [mx, my, mz] = e.trueMni;
     const bandLbl = this.modalityKey === "t15_utah" ? "SBP (300–1kHz)" : "HG (70–150Hz)";
     const lmpTxt = lmp !== null ? ` · LMP: ${lmp >= 0 ? "+" : ""}${lmp.toFixed(2)}σ` : "";
+    const coordPrefix = this.coordInfo?.tooltipPrefix || "Coord (mm)";
     this.tooltipEl.innerHTML =
       `<strong>${e.id}</strong> <span style="color:#94a3b8;">(${e.grid})</span><br/>` +
-      `MNI: <code>(${mx.toFixed(1)}, ${my.toFixed(1)}, ${mz.toFixed(1)}) mm</code><br/>` +
+      `${coordPrefix}: <code>(${mx.toFixed(1)}, ${my.toFixed(1)}, ${mz.toFixed(1)})</code><br/>` +
       `${bandLbl}: <strong style="color:#34d399;">${hg >= 0 ? "+" : ""}${hg.toFixed(2)}σ</strong>${lmpTxt}`;
     this.tooltipEl.style.display = "block";
-    this.tooltipEl.style.left = `${Math.min(cssX + 14, this.canvas.clientWidth - 225)}px`;
+    this.tooltipEl.style.left = `${Math.min(cssX + 14, this.canvas.clientWidth - 235)}px`;
     this.tooltipEl.style.top = `${Math.max(8, cssY - 56)}px`;
   }
 
@@ -1352,7 +1466,7 @@ export class CorticalMni3DViewer {
     ctx.fillStyle = "#080d19";
     ctx.fillRect(0, 0, W, H);
 
-    // Subtle stereotactic MNI background grid
+    // Subtle 3D template / stereotactic millimeter background grid
     ctx.strokeStyle = "rgba(148, 163, 184, 0.07)";
     ctx.lineWidth = 1;
     for (let gx = 40; gx < W; gx += 44) {
@@ -1527,10 +1641,11 @@ export class CorticalMni3DViewer {
         tl.y + 10.5
       );
     } else {
+      const shortTag = this.coordInfo?.shortTag || "Template/AC-PC";
       ctx.fillStyle = "#94a3b8";
       ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
       ctx.fillText(
-        `${nElec} MNI Contacts Ready · Drag 3D cortex to rotate · Hover contact for MNI mm`,
+        `${nElec} Contacts (${shortTag}) · Drag 3D cortex to rotate · Hover contact for mm coords`,
         tl.x + 6,
         tl.y + 10.5
       );

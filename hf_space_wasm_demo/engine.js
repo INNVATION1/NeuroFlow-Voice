@@ -127,12 +127,31 @@ export function buildEmbeddedV1ClinicalFallbackManifest() {
     generated_utc: "2026-12-12T00:00:00Z",
     v5_voice_stack_base_url: MODEL_BASE_URL,
     clinical_onnx_base_url: CLINICAL_BASE_URL,
+    coordinate_spaces: {
+      angrick_50words: {
+        coordinate_space: "planar_2x8x8_cortical_template_mm",
+        coordinate_space_label:
+          "Canonical Left-vSMC Planar 2x8x8 Grid Template (mm, 4 mm 2D local bipolar)",
+      },
+      bouchard_EC2: {
+        coordinate_space: "nwb_cortical_or_planar_16x16_template_mm",
+        coordinate_space_label:
+          "NWB Cortical Surface / Planar 16x16 vSMC Grid (mm, 4 mm 2D local bipolar)",
+      },
+      dutch_ibids_seeg: {
+        coordinate_space: "subject_native_acpc_mm",
+        coordinate_space_label: "Subject-Native AC-PC Stereotactic Coordinates (mm)",
+      },
+    },
     modalities: {
       angrick_50words: {
         modality_key: "angrick_50words",
         title: "Clinical ALS ECoG (CortiCom 128-ch 4mm — UBM-Distilled v5.1)",
         subject_id: "corticom_als01",
         dataset: "Angrick et al. (Scientific Data 2025, CC-BY 4.0 · OSF s9juc)",
+        coordinate_space: "planar_2x8x8_cortical_template_mm",
+        coordinate_space_label:
+          "Canonical Left-vSMC Planar 2x8x8 Grid Template (mm, 4 mm 2D local bipolar)",
         n_raw_channels: 128,
         n_bipolar_channels: 126,
         n_causal_channels: 378,
@@ -341,6 +360,9 @@ export function buildEmbeddedV1ClinicalFallbackManifest() {
         title: "High-Density vSMC ECoG (UCSF Bouchard 256-ch 4mm — UBM-Distilled v5.1)",
         subject_id: "EC2",
         dataset: "Bouchard et al. (Nature 2013 · DANDI 000019 · 256-ch 4mm vSMC)",
+        coordinate_space: "nwb_cortical_or_planar_16x16_template_mm",
+        coordinate_space_label:
+          "NWB Cortical Surface / Planar 16x16 vSMC Grid (mm, 4 mm 2D local bipolar)",
         n_raw_channels: 256,
         n_bipolar_channels: 255,
         n_causal_channels: 765,
@@ -553,17 +575,25 @@ export function buildEmbeddedV1ClinicalFallbackManifest() {
     },
     ablation_audit: {
       status: "v1_baseline_fallback",
+      schema_variant: "v5.1.0",
+      has_v511_stats: false,
+      latency_semantics:
+        "2.70–3.34 ms P50 is measured on single-core native C++ ONNX Runtime (student step only on pre-extracted 50 Hz features); browser WASM SIMD measures full client-side student + 2-Step MeanFlow + Vocos wall-clock step time live on your device.",
       note:
-        "Embedded v1 verified baseline loaded (v5_ubm_clinical_ieeg_master_report.json). Live v5.1 rungs auto-populate once onnx_web/v51_web_manifest.json finishes uploading.",
+        "Embedded v1 verified baseline loaded (v5_ubm_clinical_ieeg_master_report.json). Live v5.1 / v5.1.1 Plan B 5-seed + attribution + Bootstrap CI + blank-calibrated PER audit rows auto-populate once onnx_web/v51_web_manifest.json finishes uploading.",
       m1_cumulative_ablation: [
         {
           suite: "angrick_50words (128-ch ALS)",
           rung: "From-Scratch Causal (No UBM)",
           val_score: "val_per 76.8%",
           raw_per: "77.25%",
+          blank_cal_per: "—",
           text_wer: "69.67%",
           cv_mae_ms: "—",
+          blind_cv_mae_ms: "—",
           delta_vs_prev: "Baseline",
+          p_value: "—",
+          collapse_flag: "—",
           decision: "Anchor (0% Teacher)",
         },
         {
@@ -571,19 +601,27 @@ export function buildEmbeddedV1ClinicalFallbackManifest() {
           rung: "A0: v1 Frame-Level 20ms UBM KD",
           val_score: "val_per 65.9%",
           raw_per: "66.28%",
+          blank_cal_per: "—",
           text_wer: "57.67%",
           cv_mae_ms: "—",
+          blind_cv_mae_ms: "—",
           delta_vs_prev: "-10.97 pp PER / -12.00 pp WER",
+          p_value: "—",
+          collapse_flag: "—",
           decision: "Verified v1 Winner",
         },
         {
           suite: "angrick_50words (128-ch ALS)",
-          rung: "A1→A3: Block-Marginal KD + Mel Viterbi + Flux Aux",
-          val_score: "Pending v5.1 upload",
+          rung: "A1→A3 + Plan B Controls (5-Seed / GRU-CTC / Viterbi)",
+          val_score: "Pending v5.1.1 upload",
           raw_per: "Awaiting v51_web_manifest.json",
+          blank_cal_per: "Awaiting v5.1.1",
           text_wer: "Awaiting v51_web_manifest.json",
           cv_mae_ms: "Crisp 20ms Viterbi",
+          blind_cv_mae_ms: "—",
           delta_vs_prev: "Auto-loads from HF onnx_web",
+          p_value: "—",
+          collapse_flag: "—",
           decision: "Val-Gated M1 Selection",
         },
         {
@@ -591,9 +629,13 @@ export function buildEmbeddedV1ClinicalFallbackManifest() {
           rung: "From-Scratch Causal (No UBM)",
           val_score: "val_per 68.9%",
           raw_per: "69.44%",
+          blank_cal_per: "—",
           text_wer: "Frame Acc 41.71%",
           cv_mae_ms: "284.6 ms",
+          blind_cv_mae_ms: "—",
           delta_vs_prev: "Baseline",
+          p_value: "—",
+          collapse_flag: "—",
           decision: "Anchor (0% Teacher)",
         },
         {
@@ -601,9 +643,13 @@ export function buildEmbeddedV1ClinicalFallbackManifest() {
           rung: "A0: v1 Frame-Level 20ms UBM KD",
           val_score: "val_per 62.8%",
           raw_per: "63.36%",
+          blank_cal_per: "—",
           text_wer: "Frame Acc 47.45%",
           cv_mae_ms: "332.2 ms",
+          blind_cv_mae_ms: "—",
           delta_vs_prev: "-6.08 pp PER (+47.6 ms smear)",
+          p_value: "—",
+          collapse_flag: "—",
           decision: "Motivates A1 500ms Block KD",
         },
         {
@@ -611,9 +657,13 @@ export function buildEmbeddedV1ClinicalFallbackManifest() {
           rung: "From-Scratch vs A0 Frame KD",
           val_score: "76.7 ms -> 342.0 ms smear",
           raw_per: "80.09% -> 80.09%",
+          blank_cal_per: "—",
           text_wer: "Frame Acc 24.44%",
           cv_mae_ms: "76.7 ms (Scratch) vs 342.0 ms (A0)",
+          blind_cv_mae_ms: "—",
           delta_vs_prev: "Root cause fixed by A1 Block-Marginal + LME KD",
+          p_value: "—",
+          collapse_flag: "—",
           decision: "A1 Time-Decoupled Target",
         },
       ],
@@ -623,7 +673,10 @@ export function buildEmbeddedV1ClinicalFallbackManifest() {
           pitch: "4 mm (1×1 · 256 raw ch)",
           scratch_per: "69.44%",
           ubm_per: "63.36%",
+          blank_cal_per: "—",
           ubm_gain_pp: "-6.08 pp PER (+5.74 pp Frame Acc)",
+          p_value: "—",
+          collapse_flag: "—",
           cv_mae_ms: "284.6 / 332.2 ms (v1) -> v5.1 A1",
         },
         {
@@ -631,7 +684,10 @@ export function buildEmbeddedV1ClinicalFallbackManifest() {
           pitch: "8 mm (2×2 · 64 raw ch)",
           scratch_per: "Awaiting v51_web_manifest",
           ubm_per: "Awaiting v51_web_manifest",
+          blank_cal_per: "—",
           ubm_gain_pp: "Auto-loads from M2B JSON",
+          p_value: "—",
+          collapse_flag: "—",
           cv_mae_ms: "Auto-loads from M2B JSON",
         },
         {
@@ -639,7 +695,10 @@ export function buildEmbeddedV1ClinicalFallbackManifest() {
           pitch: "12 mm (3×3 · 36 raw ch)",
           scratch_per: "Awaiting v51_web_manifest",
           ubm_per: "Awaiting v51_web_manifest",
+          blank_cal_per: "—",
           ubm_gain_pp: "Auto-loads from M2B JSON",
+          p_value: "—",
+          collapse_flag: "—",
           cv_mae_ms: "Auto-loads from M2B JSON",
         },
         {
@@ -647,7 +706,10 @@ export function buildEmbeddedV1ClinicalFallbackManifest() {
           pitch: "4 mm (1×1 · 128 raw ch)",
           scratch_per: "77.25% (WER 69.67%)",
           ubm_per: "66.28% (WER 57.67%)",
+          blank_cal_per: "—",
           ubm_gain_pp: "-10.97 pp PER / -12.00 pp WER",
+          p_value: "—",
+          collapse_flag: "—",
           cv_mae_ms: "25% Low-Data: -16.69 pp PER",
         },
         {
@@ -655,7 +717,10 @@ export function buildEmbeddedV1ClinicalFallbackManifest() {
           pitch: "8 mm (2×2 · 32 raw ch)",
           scratch_per: "Awaiting v51_web_manifest",
           ubm_per: "Awaiting v51_web_manifest",
+          blank_cal_per: "—",
           ubm_gain_pp: "Auto-loads from M2B JSON",
+          p_value: "—",
+          collapse_flag: "—",
           cv_mae_ms: "Auto-loads from M2B JSON",
         },
         {
@@ -663,16 +728,22 @@ export function buildEmbeddedV1ClinicalFallbackManifest() {
           pitch: "12 mm (3×3 · 18 raw ch)",
           scratch_per: "Awaiting v51_web_manifest",
           ubm_per: "Awaiting v51_web_manifest",
+          blank_cal_per: "—",
           ubm_gain_pp: "Auto-loads from M2B JSON",
+          p_value: "—",
+          collapse_flag: "—",
           cv_mae_ms: "Auto-loads from M2B JSON",
         },
       ],
       m2_multicohort_15brain: [
         {
           heldout_brain: "Dutch sub-03 (127-ch 3D-sEEG · Unseen)",
-          budget: "0-Shot (Pure 3D MNI Coords)",
+          budget: "0-Shot (Subject-Native AC-PC mm)",
           b0_or_scratch: "94.67% PER (AUROC 0.521)",
           ubm_distilled: "93.65% PER (AUROC 0.532)",
+          blank_cal_per: "—",
+          p_value: "—",
+          collapse_flag: "—",
           gain: "-1.02 pp PER (0 target labels)",
         },
         {
@@ -680,6 +751,9 @@ export function buildEmbeddedV1ClinicalFallbackManifest() {
           budget: "10-Trial (<10s · 16.5k params)",
           b0_or_scratch: "94.91% PER",
           ubm_distilled: "92.46% PER",
+          blank_cal_per: "—",
+          p_value: "—",
+          collapse_flag: "—",
           gain: "-2.45 pp PER",
         },
         {
@@ -687,6 +761,9 @@ export function buildEmbeddedV1ClinicalFallbackManifest() {
           budget: "0-Shot & 10-Trial (<10s · 13.3k params)",
           b0_or_scratch: "100.00% PER (blank collapse)",
           ubm_distilled: "94.94% PER (AUROC 0.552)",
+          blank_cal_per: "—",
+          p_value: "—",
+          collapse_flag: "—",
           gain: "-5.06 pp PER (breaks sparse collapse)",
         },
         {
@@ -694,6 +771,9 @@ export function buildEmbeddedV1ClinicalFallbackManifest() {
           budget: "B0 -> B1 (12-Brain) -> B2 (+UBM v5.1)",
           b0_or_scratch: "Awaiting v51_web_manifest",
           ubm_distilled: "Awaiting v51_web_manifest",
+          blank_cal_per: "—",
+          p_value: "—",
+          collapse_flag: "—",
           gain: "Auto-loads from M2A JSON",
         },
       ],
@@ -702,7 +782,7 @@ export function buildEmbeddedV1ClinicalFallbackManifest() {
           model: "angrick_50words_student_q8.onnx (378D -> 384D)",
           fp32_mb: "50.13 MB",
           q8_mb: "13.87 MB (3.61×)",
-          cpu_p50_ms: "6.32 ms (FP32) / 2.74 ms (Q8)",
+          cpu_p50_ms: "2.74 ms Q8 / 6.32 ms FP32 (native C++ CPU, student-only)",
           future_leak: "0.000000",
           parity_delta: "ΔPER -0.08 pp · ΔWER +0.34 pp (PASS)",
         },
@@ -710,7 +790,7 @@ export function buildEmbeddedV1ClinicalFallbackManifest() {
           model: "bouchard_EC2_student_q8.onnx (765D -> 384D)",
           fp32_mb: "50.17 MB",
           q8_mb: "13.91 MB (3.61×)",
-          cpu_p50_ms: "6.86 ms (FP32) / 3.34 ms (Q8)",
+          cpu_p50_ms: "3.34 ms Q8 / 6.86 ms FP32 (native C++ CPU, student-only)",
           future_leak: "0.000000",
           parity_delta: "ΔPER +0.13 pp · ΔWER 0.00 pp (PASS)",
         },
@@ -718,7 +798,7 @@ export function buildEmbeddedV1ClinicalFallbackManifest() {
           model: "meanflow_step_q8.onnx + vocos_backbone_q8.onnx (Shared v5)",
           fp32_mb: "212.4 MB",
           q8_mb: "69.24 MB (3.07×)",
-          cpu_p50_ms: "16.3 ms WASM 1-Step",
+          cpu_p50_ms: "16.3 ms Browser WASM SIMD (1-Step MF + Vocos)",
           future_leak: "0.000000",
           parity_delta: "Mel MCD 0.031 dB · Audio 0.417 dB",
         },
@@ -1148,7 +1228,7 @@ export class NeuroFlowWebEngine {
     const x100 = await this.loadTrialNeuralData(trial);
     const n50 = Math.floor(trial.n_frames_100hz / 2);
 
-    // Extract 256-ch SBP z-score per 50 Hz frame (`[256..511]` of each 512D 100 Hz slice) for 3D MNI viewer
+    // Extract 256-ch SBP z-score per 50 Hz frame (`[256..511]` of each 512D 100 Hz slice) for 3D cortical heatmap viewer
     const hgFrames = new Array(n50);
     for (let t50 = 0; t50 < n50; t50++) {
       const off0 = 2 * t50 * 512 + 256;

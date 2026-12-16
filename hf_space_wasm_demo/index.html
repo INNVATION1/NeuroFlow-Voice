@@ -23,7 +23,7 @@
             switch live across <strong><code>T15</code> 256-ch Utah Microelectrodes</strong> (<code>9.98% WER</code>),
             <strong>CortiCom <code>128-ch</code> ALS ECoG</strong>, and <strong>UCSF Bouchard <code>256-ch</code> High-Density vSMC ECoG</strong>
             (<code>0.0 ms</code> causal students distilled from Meta <code>Universal Brain</code>), inspect the synchronized
-            <strong>50 FPS 3D MNI Cortical Heatmap</strong> &amp; <code>A0→A3</code> ablation audit, or synthesize any text across <strong>160 LibriTTS-R speakers</strong>.
+            <strong>50 FPS 3D Cortical Grid / Stereotactic Heatmap (Template &amp; AC-PC mm)</strong> &amp; <code>A0→A3 + Plan B</code> ablation audit, or synthesize any text across <strong>160 LibriTTS-R speakers</strong>.
           </p>
         </div>
         <div class="hero-links">
@@ -47,11 +47,11 @@
         </div>
         <div class="kpi">
           <div class="kpi-val">13.9 MB · 0.0 ms</div>
-          <div class="kpi-label">Q8 Causal iEEG Student (3.61× smaller · 2.7–3.3 ms CPU · 0.0 Leak)</div>
+          <div class="kpi-label">Q8 Student (3.61× smaller · 2.70–3.34 ms Native C++ CPU student-only · 0.0 Leak)</div>
         </div>
         <div class="kpi">
-          <div class="kpi-val amber">50 FPS 3D MNI</div>
-          <div class="kpi-label">Synchronized 20 ms High-Gamma Topography &amp; C→V Boundary Cursor</div>
+          <div class="kpi-val amber">50 FPS 3D Grid / AC-PC</div>
+          <div class="kpi-label">3D Cortical Grid / Stereotactic Heatmap (Template &amp; AC-PC mm) &amp; C→V Cursor</div>
         </div>
       </div>
     </header>
@@ -100,8 +100,8 @@
         </div>
 
         <button type="button" id="audit-drawer-btn" class="audit-trigger-btn">
-          <span>🔬 v5.1 Ablation &amp; Scaling Audit ▾</span>
-          <span class="sub" id="audit-manifest-pill">A0→A3 · 4/8/12mm · 15-Brain · Q8</span>
+          <span>🔬 v5.1 / v5.1.1 Plan B Audit ▾</span>
+          <span class="sub" id="audit-manifest-pill">A0→A3 · 5-Seed · 4/8/12mm · 15-Brain · Q8</span>
         </button>
       </div>
 
@@ -110,7 +110,7 @@
         <div class="audit-head">
           <div>
             <strong style="color:#f8fafc; font-size:0.94rem;">
-              Traceable Scientific Iteration &amp; Cumulative Ablation Audit (`v5.1 × Universal Brain`)
+              Traceable Scientific Iteration &amp; Cumulative Ablation Audit (`v5.1 / v5.1.1 Plan B × Universal Brain`)
             </strong>
             <div id="audit-note" class="hint" style="margin-top:2px;"></div>
           </div>
@@ -122,16 +122,16 @@
 
         <div class="audit-tabs" id="audit-tabs">
           <button type="button" class="audit-tab active" data-apane="apane-m1">
-            Stage M1: A0 → A1 → A2 → A3 Cumulative KD
+            Stage M1: A0 → A3 + Plan B Controls (5-Seed / CI)
           </button>
           <button type="button" class="audit-tab" data-apane="apane-spatial">
-            Stage M2B: 4mm / 8mm / 12mm Electrode Pitch Law
+            Stage M2B: 4mm / 8mm / 12mm Physical Pitch Law
           </button>
           <button type="button" class="audit-tab" data-apane="apane-m2a">
-            Stage M2A: 15-Brain 3D-MNI Cross-Subject (B0→B2)
+            Stage M2A: 15-Brain Transfer (Template &amp; AC-PC mm, B0→B2)
           </button>
           <button type="button" class="audit-tab" data-apane="apane-q8">
-            Stage M3: FP32 → INT8 Q8 WASM Parity
+            Stage M3: FP32 → INT8 Q8 Native C++ CPU Parity
           </button>
         </div>
 
@@ -140,12 +140,14 @@
             <thead>
               <tr>
                 <th>Clinical Suite</th>
-                <th>Ablation Rung (Val-Gated · 0.0 Test Peeking)</th>
+                <th>Rung / Plan B Control (Val-Gated · 0.0 Test Peeking)</th>
                 <th>Val Selection</th>
                 <th>Test Raw PER ↓</th>
+                <th>Blank-Cal PER ↓</th>
                 <th>Text WER / Acc</th>
-                <th>C→V MAE ↓</th>
-                <th>Δ vs Prev Rung</th>
+                <th>C→V MAE ↓ (Blind/Oracle)</th>
+                <th>Δ vs Prev &amp; p-value</th>
+                <th>Collapse Audit</th>
                 <th>Audit Decision</th>
               </tr>
             </thead>
@@ -158,11 +160,11 @@
             <thead>
               <tr>
                 <th>Cohort &amp; Cortical Grid</th>
-                <th>Physical Pitch (Subsampling)</th>
+                <th>Physical Pitch (2D Local Bipolar)</th>
                 <th>From-Scratch Causal</th>
                 <th>UBM-Distilled v5.1</th>
-                <th>UBM Spatial Compensation Gain</th>
-                <th>C→V / Low-Data Note</th>
+                <th>UBM Spatial Compensation Gain (p-value)</th>
+                <th>C→V / Low-Data / Collapse Note</th>
               </tr>
             </thead>
             <tbody id="audit-tbody-spatial"></tbody>
@@ -174,14 +176,20 @@
             <thead>
               <tr>
                 <th>Unseen Held-Out Human Brain</th>
-                <th>Calibration Budget</th>
+                <th>Calibration Budget &amp; Coordinate Space</th>
                 <th>B0 / Scratch Baseline</th>
                 <th>B2: 12-Brain + UBM v5.1</th>
-                <th>Cross-Brain Transfer Gain</th>
+                <th>Cross-Brain Transfer Gain (p-value)</th>
               </tr>
             </thead>
             <tbody id="audit-tbody-m2a"></tbody>
           </table>
+          <div class="note-box" style="margin-top:10px; font-size:0.76rem;">
+            <strong>Anatomical Coordinate Honesty (No Cross-Cohort MNI152 Overclaim):</strong>
+            CortiCom ALS <code>128-ch</code> ECoG uses <code>Canonical Left-vSMC Planar 2x8x8 Grid Template (mm, 4 mm 2D local bipolar)</code>;
+            UCSF Bouchard <code>256-ch</code> ECoG uses <code>NWB Cortical Surface / Planar 16x16 vSMC Grid (mm, 4 mm 2D local bipolar)</code>;
+            Dutch-iBIDS <code>3D-sEEG</code> uses <code>Subject-Native AC-PC Stereotactic Coordinates (mm)</code>.
+          </div>
         </div>
 
         <div id="apane-q8" class="audit-pane">
@@ -191,13 +199,18 @@
                 <th>Exported Stateful ONNX Graph</th>
                 <th>FP32 Size</th>
                 <th>WASM Q8 Size</th>
-                <th>Single-Core Step P50</th>
+                <th>Native C++ CPU P50 (Student-Only)</th>
                 <th>+50.0 Future Leak</th>
                 <th>Test Parity Δ</th>
               </tr>
             </thead>
             <tbody id="audit-tbody-q8"></tbody>
           </table>
+          <div class="note-box" style="margin-top:10px; font-size:0.76rem;">
+            <strong>Latency Measurement Semantics:</strong>
+            <code>2.70–3.34 ms P50</code> is measured on single-core <strong>native C++ ONNX Runtime</strong> (student step only on pre-extracted <code>50 Hz</code> features).
+            Live telemetry tiles below measure <strong>browser WASM SIMD</strong> full client-side student + <code>2-Step MeanFlow + Vocos</code> wall-clock step time on your device.
+          </div>
         </div>
       </div>
 
@@ -302,17 +315,17 @@
         <div class="output-stack">
           <div class="card">
             <h2 class="card-title">
-              <span>Live Neural Decoding, 50 FPS 3D MNI Cortex &amp; Telemetry</span>
+              <span>Live Neural Decoding, 50 FPS 3D Cortical Grid / Stereotactic Heatmap &amp; Telemetry</span>
               <span class="badge cyan" id="b2v-mode-pill">Mode S1-Dense · Zero-LM</span>
             </h2>
 
-            <!-- Interactive 50 FPS 3D MNI Cortical Electrode Heatmap Canvas -->
+            <!-- Interactive 50 FPS 3D Cortical Grid / Stereotactic Heatmap Canvas -->
             <div class="cortical-wrap">
               <div class="c-head" style="display:flex; justify-content:space-between; align-items:center; font-size:0.75rem; color:#94a3b8; margin-bottom:6px; flex-wrap:wrap; gap:6px;">
                 <div>
-                  <strong style="color:#f8fafc;">50 FPS 3D MNI Cortical Electrode Heatmap</strong>
+                  <strong style="color:#f8fafc;">3D Cortical Grid / Stereotactic Heatmap (Template &amp; AC-PC mm)</strong>
                   <span id="cortical-sub-pill" style="margin-left:6px; font-family:var(--mono); color:var(--cyan);">
-                    Left Hemisphere vSMC · 256 Utah Contacts
+                    Canonical Left Precentral Template · 256 Utah Contacts
                   </span>
                 </div>
                 <div style="display:flex; align-items:center; gap:8px;">
@@ -671,25 +684,36 @@
                 <td class="hi">33.62–33.95 ms</td>
               </tr>
               <tr>
-                <td><strong>Native CPU ONNX (Clinical iEEG Student + 1-Step)</strong></td>
+                <td><strong>Native C++ CPU ONNX (Clinical iEEG Q8 Student-Only)</strong></td>
+                <td class="hi">2.70–3.34 ms (50 Hz feats)</td>
+                <td class="num">20.00 ms</td>
+                <td class="hi">Student-only step</td>
+              </tr>
+              <tr>
+                <td><strong>Native C++ CPU ONNX (Clinical iEEG FP32 Student + 1-Step Voice)</strong></td>
                 <td class="hi">6.54 + 7.1 ms</td>
                 <td class="num">20.00 ms</td>
                 <td class="hi">~33.6–34.2 ms</td>
               </tr>
               <tr>
-                <td><strong>Browser WASM SIMD (Mode S1-Dense, 1-Step)</strong></td>
+                <td><strong>Browser WASM SIMD (Full Client-Side Student + 1-Step MF + Vocos)</strong></td>
                 <td class="hi">17.3 ms (1.0+7.6+8.6)</td>
                 <td class="num">30.67 ms</td>
                 <td class="hi">48.0 ms</td>
               </tr>
               <tr>
-                <td><strong>Browser WASM SIMD (Mode S1-Dense, 2-Step)</strong></td>
+                <td><strong>Browser WASM SIMD (Full Client-Side Student + 2-Step MF + Vocos)</strong></td>
                 <td class="num">24.3 ms (0.9+14.8+8.5)</td>
                 <td class="num">30.67 ms</td>
                 <td class="num">55.0 ms</td>
               </tr>
             </tbody>
           </table>
+          <div class="note-box" style="margin-top:10px; font-size:0.76rem;">
+            <strong>Native C++ CPU vs. Browser WASM Latency Semantics:</strong>
+            <code>2.70–3.34 ms P50</code> is measured on single-core native C++ ONNX Runtime for the <strong>student step only</strong> on pre-extracted <code>50 Hz</code> causal features.
+            Browser WASM SIMD timings measure full client-side student + <code>2-Step MeanFlow + Vocos</code> wall-clock step time live on the user's device.
+          </div>
 
           <h3 style="font-size:0.86rem; margin:16px 0 8px; color:#f8fafc;">Web Q8 Quantization Fidelity Audit</h3>
           <table>
@@ -704,7 +728,7 @@
               <tr>
                 <td><code>*_student_q8.onnx</code> (Clinical iEEG v5.1)</td>
                 <td class="num">13.87–13.91 MB</td>
-                <td class="hi">3.61× smaller · 2.7–3.3 ms CPU P50 · 0.000000 Leak</td>
+                <td class="hi">3.61× smaller · 2.70–3.34 ms native C++ CPU P50 (student-only) · 0.000000 Leak</td>
               </tr>
               <tr>
                 <td><code>meanflow_step_q8.onnx</code> (Unified 1S/2S)</td>

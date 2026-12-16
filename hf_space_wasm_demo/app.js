@@ -130,7 +130,8 @@ function populateTrialsForActiveModality() {
     $("b2v-trial-label").textContent = "Select real held-out test trial (Dryad CC0)";
     $("b2v-clinical-controls").style.display = "none";
     $("b2v-decoded-word-row").style.display = "none";
-    $("cortical-sub-pill").textContent = "Left Precentral Gyrus (v6v / M1 / 55b / d6v) · 256 Utah Contacts";
+    $("cortical-sub-pill").textContent =
+      "Canonical Left Precentral Gyrus Template (v6v / M1 / 55b / d6v) · 256 Utah Contacts";
     $("cortical-cv-badge").textContent = "";
     corticalViewer.setModality("t15_utah");
   } else {
@@ -146,11 +147,16 @@ function populateTrialsForActiveModality() {
     $("b2v-clinical-controls").style.display = "block";
     $("b2v-decoded-word-row").style.display = "flex";
     $("b2v-decoded-word").textContent = "—";
-    $("cortical-sub-pill").textContent = isAls
-      ? "Left vSMC (2×8×8 · 4mm Pitch · 126 Bipolar Contacts)"
-      : "Left vSMC High-Density (16×16 · 4mm Pitch · 255 Bipolar Contacts)";
+    $("cortical-sub-pill").textContent =
+      modSpec?.coordinate_space_label ||
+      (isAls
+        ? "Canonical Left-vSMC Planar 2x8x8 Grid Template (mm, 4 mm 2D local bipolar)"
+        : "NWB Cortical Surface / Planar 16x16 vSMC Grid (mm, 4 mm 2D local bipolar)");
     $("cortical-cv-badge").textContent = "";
-    corticalViewer.setModality(activeModality, modSpec?.electrodes_mni_mm || null);
+    corticalViewer.setModality(activeModality, modSpec?.electrodes_mni_mm || null, {
+      coordinate_space: modSpec?.coordinate_space,
+      coordinate_space_label: modSpec?.coordinate_space_label,
+    });
   }
 
   trials.forEach((tr, idx) => {
@@ -200,13 +206,21 @@ function populateTrialsForActiveModality() {
   updateModePill();
 }
 
-function appendAuditRow(tbody, cells, hiIndices = []) {
+function appendAuditRow(tbody, cells, hiIndices = [], warnIndices = []) {
   const tr = document.createElement("tr");
   cells.forEach((val, idx) => {
     const td = document.createElement("td");
-    td.textContent = val ?? "—";
-    if (hiIndices.includes(idx)) td.className = "hi";
-    else if (idx >= 2) td.className = "num";
+    const txt = val ?? "—";
+    td.textContent = txt;
+    if (warnIndices.includes(idx) && String(txt).includes("COLLAPSED")) {
+      td.className = "num";
+      td.style.color = "#fb7185";
+      td.style.fontWeight = "700";
+    } else if (hiIndices.includes(idx)) {
+      td.className = "hi";
+    } else if (idx >= 2) {
+      td.className = "num";
+    }
     tr.appendChild(td);
   });
   tbody.appendChild(tr);
@@ -218,15 +232,26 @@ function populateAblationAuditDrawer(clinManifest, sourceKind) {
 
   const badge = $("audit-source-badge");
   const pill = $("audit-manifest-pill");
-  if (sourceKind === "live_hf_v51" && audit.status === "v5.1_verified") {
+  const isVerified =
+    audit.status === "v5.1_verified" || audit.status === "v5.1.1_verified";
+  const isPlanB =
+    Boolean(audit.has_v511_stats) ||
+    audit.schema_variant === "v5.1.1_plan_b" ||
+    clinManifest?.schema_version === "v5.1.1";
+
+  if (sourceKind === "live_hf_v51" && isVerified) {
     badge.className = "badge emerald";
-    badge.textContent = "LIVE HF MANIFEST · v51_web_manifest.json";
-    pill.textContent = "Live v5.1 Verified JSON";
+    badge.textContent = isPlanB
+      ? "LIVE HF MANIFEST · v5.1.1 Plan B (5-Seed)"
+      : "LIVE HF MANIFEST · v51_web_manifest.json";
+    pill.textContent = isPlanB ? "Live v5.1.1 Plan B JSON" : "Live v5.1 Verified JSON";
   } else {
     badge.className = "badge amber";
     badge.textContent =
       sourceKind === "live_hf_v51"
-        ? "HF MANIFEST LOADED · v5.1"
+        ? isPlanB
+          ? "HF MANIFEST LOADED · v5.1.1"
+          : "HF MANIFEST LOADED · v5.1"
         : "EMBEDDED v1 BASELINE · v5.1 upload pending";
     pill.textContent =
       sourceKind === "live_hf_v51" ? "HF Manifest Active" : "v1 Baseline (v5.1 fallback)";
@@ -236,6 +261,10 @@ function populateAblationAuditDrawer(clinManifest, sourceKind) {
   const tbM1 = $("audit-tbody-m1");
   tbM1.innerHTML = "";
   for (const r of audit.m1_cumulative_ablation || []) {
+    const deltaCell =
+      r.p_value && r.p_value !== "—" && !String(r.delta_vs_prev || "").includes(r.p_value)
+        ? `${r.delta_vs_prev ?? "—"} (${r.p_value})`
+        : (r.delta_vs_prev ?? "—");
     appendAuditRow(
       tbM1,
       [
@@ -243,32 +272,51 @@ function populateAblationAuditDrawer(clinManifest, sourceKind) {
         r.rung,
         r.val_score,
         r.raw_per,
+        r.blank_cal_per ?? "—",
         r.text_wer,
         r.cv_mae_ms,
-        r.delta_vs_prev,
+        deltaCell,
+        r.collapse_flag ?? "—",
         r.decision,
       ],
-      [3, 6]
+      [3, 4, 7],
+      [8]
     );
   }
 
   const tbSp = $("audit-tbody-spatial");
   tbSp.innerHTML = "";
   for (const r of audit.m2_spatial_pitch_scaling || []) {
+    const gainCell =
+      r.p_value && r.p_value !== "—" && !String(r.ubm_gain_pp || "").includes(r.p_value)
+        ? `${r.ubm_gain_pp ?? "—"} (${r.p_value})`
+        : (r.ubm_gain_pp ?? "—");
+    const noteCell =
+      r.collapse_flag &&
+      r.collapse_flag !== "—" &&
+      !String(r.cv_mae_ms || "").includes(r.collapse_flag)
+        ? `${r.cv_mae_ms ?? "—"} · ${r.collapse_flag}`
+        : (r.cv_mae_ms ?? "—");
     appendAuditRow(
       tbSp,
-      [r.cohort, r.pitch, r.scratch_per, r.ubm_per, r.ubm_gain_pp, r.cv_mae_ms],
-      [3, 4]
+      [r.cohort, r.pitch, r.scratch_per, r.ubm_per, gainCell, noteCell],
+      [3, 4],
+      [5]
     );
   }
 
   const tbM2a = $("audit-tbody-m2a");
   tbM2a.innerHTML = "";
   for (const r of audit.m2_multicohort_15brain || []) {
+    const gainCell =
+      r.p_value && r.p_value !== "—" && !String(r.gain || "").includes(r.p_value)
+        ? `${r.gain ?? "—"} (${r.p_value})`
+        : (r.gain ?? "—");
     appendAuditRow(
       tbM2a,
-      [r.heldout_brain, r.budget, r.b0_or_scratch, r.ubm_distilled, r.gain],
-      [3, 4]
+      [r.heldout_brain, r.budget, r.b0_or_scratch, r.ubm_distilled, gainCell],
+      [3, 4],
+      [4]
     );
   }
 

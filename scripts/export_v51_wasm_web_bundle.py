@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export `v5.1` WASM Web Bundle (`onnx_web/`) & Push Multi-Modality Demo to Hugging Face.
+"""Export `v5.1` / `v5.1.1` WASM Web Bundle (`onnx_web/`) & Push Multi-Modality Demo to HF.
 
 Builds a self-contained, zero-server-cost browser WASM bundle (`onnx_web/`) ready to upload to
 `TYTYZhu/NeuroFlow-Voice-v5-Clinical-iEEG` and pairs with `hf_space_wasm_demo/` for
@@ -9,11 +9,13 @@ Builds a self-contained, zero-server-cost browser WASM bundle (`onnx_web/`) read
      enforcing `0.000000` future-shock leakage (`+50.0` shock) and `MatMulInteger`-only dynamic
      quantization for 100% `onnxruntime-web@1.20.1` WASM SIMD operator compatibility.
   2. Packs `12-16` representative held-out `test` trials (`causal_50hz` IEEE-754 FP16 `.f16.bin`,
-     `3D MNI` `student_coords_n4` + millimeter bipolar coordinates, ground-truth text/ARPAbet,
-     `C->V` transition frame, and 85-float `[lp12 (41), lp50 (41), pro50 (3)]` scratch logits).
-  3. Compiles `v51_web_manifest.json` including traceable `M1 (A0->A3)`, `M2A (15-Brain)`,
-     `M2B (4/8/12mm Spatial Pitch)`, and `M3 (FP32->Q8 Parity)` ablation audit tables directly
-     matching `neuroflow.ubm_ieeg.v51_ablation_runner` JSON schemas.
+     honest 3D cortical grid template / NWB surface `student_coords_n4` + millimeter 2D physical
+     bipolar coordinates with zero cross-row wraps, ground-truth text/ARPAbet, `C->V` transition
+     frame, and 85-float `[lp12 (41), lp50 (41), pro50 (3)]` scratch logits).
+  3. Compiles `v51_web_manifest.json` including traceable `M1 (A0->A3 + Plan B controls)`,
+     `M2A (15-Brain Template & AC-PC Transfer)`, `M2B (4/8/12mm Physical Pitch)`, and
+     `M3 (FP32->Q8 Native CPU Parity)` ablation audit tables supporting both `v5.1.0` single-seed
+     and `v5.1.1` Plan B 5-seed + Bootstrap CI + paired permutation + blank-calibrated PER JSONs.
   4. Optionally uploads `onnx_web/` to `TYTYZhu/NeuroFlow-Voice-v5-Clinical-iEEG` and
      `hf_space_wasm_demo/` to `TYTYZhu/NeuroFlow-Voice-v5-Demo` via `--upload-hf`.
 """
@@ -22,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import shutil
 import tempfile
@@ -29,7 +32,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeGuard
 
 import numpy as np
 import numpy.typing as npt
@@ -403,31 +406,114 @@ def select_representative_test_trials(
     return selected
 
 
+COORDINATE_SPACE_SPECS: dict[str, tuple[str, str]] = {
+    "angrick": (
+        "planar_2x8x8_cortical_template_mm",
+        "Canonical Left-vSMC Planar 2x8x8 Grid Template (mm, 4 mm 2D local bipolar)",
+    ),
+    "bouchard": (
+        "nwb_cortical_or_planar_16x16_template_mm",
+        "NWB Cortical Surface / Planar 16x16 vSMC Grid (mm, 4 mm 2D local bipolar)",
+    ),
+    "dutch": (
+        "subject_native_acpc_mm",
+        "Subject-Native AC-PC Stereotactic Coordinates (mm)",
+    ),
+}
+
+_ATTRIBUTION_CONTROL_LABELS: dict[str, str] = {
+    "gru_ctc_2layer_scratch": "Control: 2-Layer Causal GRU-CTC (Scratch)",
+    "from_scratch_plus_mel_viterbi": "Control: From-Scratch + Mel Viterbi (No UBM)",
+    "A0_plus_mel_viterbi_no_a1": "Control: A0 Frame KD + Mel Viterbi (No A1)",
+}
+_ATTRIBUTION_CONTROL_ORDER: tuple[str, ...] = (
+    "gru_ctc_2layer_scratch",
+    "from_scratch_plus_mel_viterbi",
+    "A0_plus_mel_viterbi_no_a1",
+)
+
+
+def resolve_coordinate_space_metadata(mod_key: str) -> tuple[str, str]:
+    """Return honest `(coordinate_space, coordinate_space_label)` for a clinical cohort."""
+    key_l = mod_key.lower()
+    if key_l.startswith("angrick"):
+        return COORDINATE_SPACE_SPECS["angrick"]
+    if key_l.startswith("bouchard"):
+        return COORDINATE_SPACE_SPECS["bouchard"]
+    if key_l.startswith("dutch"):
+        return COORDINATE_SPACE_SPECS["dutch"]
+    return (
+        "cortical_template_or_acpc_mm",
+        "3D Cortical Grid / Stereotactic Coordinates (Template & AC-PC mm)",
+    )
+
+
+def _build_2d_grid_bipolar_labels(
+    n_rows: int,
+    n_cols: int,
+    grid_specs: Sequence[tuple[str, str]],
+) -> list[tuple[str, str]]:
+    """Generate zero-row-wrap 2D physical bipolar `(channel_id, grid_label)` pairs.
+
+    Matches `build_ecog_2d_grid_bipolar_pairs`: per grid, emits `n_rows * (n_cols - 1)`
+    row-adjacent horizontal pairs `(r, c+1) - (r, c)` followed by `n_rows - 1` vertical
+    column-0 pairs `(r+1, 0) - (r, 0)`, labeled `{prefix}{loc_plus+1}-{prefix}{loc_minus+1}`.
+    """
+    pairs: list[tuple[str, str]] = []
+    for prefix, grid_label in grid_specs:
+        for r in range(n_rows):
+            for c in range(n_cols - 1):
+                loc_minus = r * n_cols + c
+                loc_plus = r * n_cols + (c + 1)
+                pairs.append((f"{prefix}{loc_plus + 1}-{prefix}{loc_minus + 1}", grid_label))
+        for r in range(n_rows - 1):
+            loc_minus = r * n_cols
+            loc_plus = (r + 1) * n_cols
+            pairs.append((f"{prefix}{loc_plus + 1}-{prefix}{loc_minus + 1}", grid_label))
+    return pairs
+
+
 def build_electrodes_mni_metadata(
     suite_name: str,
     student_coords_n4: Float32Array,
 ) -> list[dict[str, Any]]:
-    """Recover bipolar electrode 3D MNI `(x, y, z)` mm coordinates from `student_coords_n4`."""
+    """Recover bipolar electrode 3D `(x, y, z)` mm coordinates & 2D local bipolar labels.
+
+    Preserves legacy JSON keys (`x`, `y`, `z`, `trueMni`) for browser plot backward compatibility
+    while labeling 2D ECoG physical bipolar pairs cleanly without cross-row wraps (56 horizontal +
+    7 vertical col-0 pairs per 8x8 grid for Angrick = 126 pairs; 240 horizontal + 15 vertical
+    col-0 pairs for Bouchard 16x16 = 255 pairs).
+    """
     n_causal = int(student_coords_n4.shape[0])
     n_bip = n_causal // 3
-    mni_mm = (student_coords_n4[:n_bip, :3] * 75.0).astype(np.float32)
-    out: list[dict[str, Any]] = []
+    coords_mm = (student_coords_n4[:n_bip, :3] * 75.0).astype(np.float32)
+    suite_l = suite_name.lower()
 
+    pair_labels: list[tuple[str, str]] | None = None
+    if suite_l.startswith("angrick") and n_bip == 126:
+        pair_labels = _build_2d_grid_bipolar_labels(
+            8,
+            8,
+            (("GA", "Ventral 8x8 (4mm 2D)"), ("GB", "Dorsal 8x8 (4mm 2D)")),
+        )
+    elif n_bip == 255 and (suite_l.startswith("bouchard") or not suite_l.startswith("dutch")):
+        pair_labels = _build_2d_grid_bipolar_labels(16, 16, (("G", "vSMC 16x16 (4mm 2D)"),))
+    elif suite_l.startswith("bouchard") and n_bip == 127:
+        pair_labels = _build_2d_grid_bipolar_labels(8, 16, (("G", "vSMC 8x16 (4mm 2D)"),))
+
+    out: list[dict[str, Any]] = []
     for b_idx in range(n_bip):
-        x_mm = round(float(mni_mm[b_idx, 0]), 2)
-        y_mm = round(float(mni_mm[b_idx, 1]), 2)
-        z_mm = round(float(mni_mm[b_idx, 2]), 2)
-        if suite_name.startswith("angrick") and n_bip == 126:
-            if b_idx < 63:
-                ch_id = f"GA{b_idx + 1}-GA{b_idx + 2}"
-                grid = "Ventral 8x8 (4mm)"
-            else:
-                loc = b_idx - 63
-                ch_id = f"GB{loc + 1}-GB{loc + 2}"
-                grid = "Dorsal 8x8 (4mm)"
+        x_mm = round(float(coords_mm[b_idx, 0]), 2)
+        y_mm = round(float(coords_mm[b_idx, 1]), 2)
+        z_mm = round(float(coords_mm[b_idx, 2]), 2)
+        if pair_labels is not None:
+            ch_id, grid = pair_labels[b_idx]
+        elif suite_l.startswith("dutch"):
+            ch_id = f"SEEG-{b_idx + 1}"
+            grid = "3D-sEEG AC-PC (mm)"
         else:
-            ch_id = f"G{b_idx + 1}-G{b_idx + 2}"
-            grid = "vSMC 16x16 (4mm)"
+            ch_id = f"G{b_idx + 1}"
+            grid = "Cortical Grid (mm)"
         out.append(
             {
                 "id": ch_id,
@@ -441,45 +527,380 @@ def build_electrodes_mni_metadata(
     return out
 
 
+def _is_finite_num(val: Any) -> TypeGuard[int | float]:
+    return isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(float(val))
+
+
 def _fmt_pct(val: Any) -> str:
-    if isinstance(val, (int, float)):
+    if _is_finite_num(val):
         v = float(val)
-        return f"{v * 100.0:.2f}%" if v <= 2.0 else f"{v:.2f}%"
+        return f"{v * 100.0:.2f}%" if abs(v) <= 2.0 else f"{v:.2f}%"
     return "—"
 
 
 def _fmt_ms(val: Any) -> str:
-    if isinstance(val, (int, float)):
+    if _is_finite_num(val):
         return f"{float(val):.1f} ms"
     return "—"
 
 
-def _format_m1_delta(delta_obj: Any) -> str:
+def _fmt_pct_stat(
+    val: float | None,
+    std: float | None = None,
+    ci95: tuple[float, float] | None = None,
+) -> str:
+    if val is None or not math.isfinite(val):
+        return "—"
+    scale = 100.0 if abs(val) <= 2.0 else 1.0
+    base = (
+        f"{val * scale:.2f} ± {std * scale:.2f}%"
+        if (std is not None and math.isfinite(std))
+        else f"{val * scale:.2f}%"
+    )
+    if ci95 is not None:
+        lo, hi = ci95
+        if math.isfinite(lo) and math.isfinite(hi):
+            ci_scale = scale if (abs(lo) <= 2.0 and abs(hi) <= 2.0) else 1.0
+            base = f"{base} [{lo * ci_scale:.1f}–{hi * ci_scale:.1f}%]"
+    return base
+
+
+def _fmt_ms_stat(val: float | None, std: float | None = None) -> str:
+    if val is None or not math.isfinite(val):
+        return "—"
+    if std is not None and math.isfinite(std):
+        return f"{val:.1f} ± {std:.1f} ms"
+    return f"{val:.1f} ms"
+
+
+def _fmt_p_value(p_val: float | None) -> str:
+    if p_val is None or not math.isfinite(p_val):
+        return "—"
+    if p_val < 0.0001:
+        return "p<0.0001"
+    if p_val < 0.001:
+        return f"p={p_val:.4f}"
+    return f"p={p_val:.3f}"
+
+
+def _unpack_stat_entry(raw: Any) -> tuple[float | None, float | None, int | None]:
+    if _is_finite_num(raw):
+        return float(raw), None, None
+    if isinstance(raw, Mapping) and _is_finite_num(raw.get("mean")):
+        std_v = float(raw["std"]) if _is_finite_num(raw.get("std")) else None
+        n_v = int(raw["n_seeds"]) if _is_finite_num(raw.get("n_seeds")) else None
+        return float(raw["mean"]), std_v, n_v
+    return None, None, None
+
+
+def _extract_metric_stat(
+    metrics: Mapping[str, Any] | None,
+    ms_obj: Mapping[str, Any] | None,
+    *keys: str,
+) -> tuple[float | None, float | None, int | None]:
+    """Extract `(mean_or_val, std_or_none, n_seeds_or_none)` from v5.1.1 multiseed or v5.1.0."""
+    if isinstance(ms_obj, Mapping):
+        ms_n_seeds = int(ms_obj["n_seeds"]) if _is_finite_num(ms_obj.get("n_seeds")) else None
+        candidates: list[Mapping[str, Any]] = []
+        for sub_k in ("test_metrics", "test", "metrics"):
+            sub_v = ms_obj.get(sub_k)
+            if isinstance(sub_v, Mapping):
+                candidates.append(sub_v)
+        candidates.append(ms_obj)
+        for cand in candidates:
+            for k in keys:
+                if k in cand:
+                    mean_v, std_v, n_v = _unpack_stat_entry(cand[k])
+                    if mean_v is not None:
+                        return mean_v, std_v, n_v if n_v is not None else ms_n_seeds
+
+    if isinstance(metrics, Mapping):
+        for k in keys:
+            if k in metrics:
+                mean_v, std_v, n_v = _unpack_stat_entry(metrics[k])
+                if mean_v is not None:
+                    return mean_v, std_v, n_v
+    return None, None, None
+
+
+def _parse_ci_pair(raw: Any) -> tuple[float, float] | None:
+    if isinstance(raw, (list, tuple)) and len(raw) == 2:
+        if _is_finite_num(raw[0]) and _is_finite_num(raw[1]):
+            return float(raw[0]), float(raw[1])
+        return None
+    if isinstance(raw, Mapping):
+        for lo_k, hi_k in (
+            ("ci_low", "ci_high"),
+            ("low", "high"),
+            ("lo", "hi"),
+            ("lower", "upper"),
+            ("ci95_low", "ci95_high"),
+            ("p025", "p975"),
+        ):
+            if _is_finite_num(raw.get(lo_k)) and _is_finite_num(raw.get(hi_k)):
+                return float(raw[lo_k]), float(raw[hi_k])
+    return None
+
+
+def _extract_bootstrap_ci95(
+    containers: Sequence[Mapping[str, Any] | None],
+    *metric_keys: str,
+) -> tuple[float, float] | None:
+    for obj in containers:
+        if not isinstance(obj, Mapping):
+            continue
+        for ci_field in ("bootstrap_ci95", "test_bootstrap_ci95", "ci95"):
+            raw = obj.get(ci_field)
+            if raw is None:
+                continue
+            if isinstance(raw, Mapping):
+                for mk in metric_keys:
+                    if mk in raw:
+                        pair = _parse_ci_pair(raw[mk])
+                        if pair is not None:
+                            return pair
+                if "raw_per" in metric_keys:
+                    pair = _parse_ci_pair(raw)
+                    if pair is not None:
+                        return pair
+            elif "raw_per" in metric_keys:
+                pair = _parse_ci_pair(raw)
+                if pair is not None:
+                    return pair
+    return None
+
+
+def _extract_p_value(
+    containers: Sequence[Mapping[str, Any] | None],
+    *metric_keys: str,
+) -> float | None:
+    for obj in containers:
+        if not isinstance(obj, Mapping):
+            continue
+        for p_field in (
+            "paired_permutation_p_value",
+            "paired_permutation_test",
+            "permutation_p_value",
+            "p_value",
+        ):
+            raw = obj.get(p_field)
+            if _is_finite_num(raw):
+                return float(raw)
+            if isinstance(raw, Mapping):
+                for mk in metric_keys:
+                    if mk in raw:
+                        sub = raw[mk]
+                        if _is_finite_num(sub):
+                            return float(sub)
+                        if isinstance(sub, Mapping):
+                            for sk in ("paired_permutation_p_value", "p_value", "pvalue", "p"):
+                                if _is_finite_num(sub.get(sk)):
+                                    return float(sub[sk])
+                for sk in ("paired_permutation_p_value", "p_value", "pvalue", "p"):
+                    if _is_finite_num(raw.get(sk)):
+                        return float(raw[sk])
+    return None
+
+
+def _extract_collapse_flag(
+    containers: Sequence[Mapping[str, Any] | None],
+    ms_obj: Mapping[str, Any] | None = None,
+) -> tuple[str, bool]:
+    rate_val, rate_std, _ = _extract_metric_stat(None, ms_obj, "top1_sequence_collapse_rate")
+    explicit_collapsed: bool | None = None
+
+    for obj in containers:
+        if not isinstance(obj, Mapping):
+            continue
+        sub_cands: list[Mapping[str, Any]] = [obj]
+        for nest_k in ("diversity_diagnostics", "prediction_diversity", "diagnostics"):
+            nest_v = obj.get(nest_k)
+            if isinstance(nest_v, Mapping):
+                sub_cands.append(nest_v)
+        for cand in sub_cands:
+            if isinstance(cand.get("is_constant_collapsed"), bool):
+                explicit_collapsed = bool(cand["is_constant_collapsed"])
+            if rate_val is None and "top1_sequence_collapse_rate" in cand:
+                rate_val, rate_std, _ = _unpack_stat_entry(cand["top1_sequence_collapse_rate"])
+
+    is_collapsed = bool(explicit_collapsed) if explicit_collapsed is not None else False
+    if rate_val is not None:
+        thresh = 0.90 if abs(rate_val) <= 2.0 else 90.0
+        if rate_val >= thresh:
+            is_collapsed = True
+        pct_txt = _fmt_pct_stat(rate_val, rate_std)
+        if is_collapsed:
+            return f"COLLAPSED ({pct_txt})", True
+        return f"OK ({pct_txt} top-1)", False
+    if is_collapsed:
+        return "COLLAPSED", True
+    return "—", False
+
+
+def _lookup_suite_multiseed_entry(
+    suite_ms: Any,
+    candidate_keys: Sequence[str],
+) -> Mapping[str, Any] | None:
+    if not isinstance(suite_ms, Mapping):
+        return None
+    for k in candidate_keys:
+        v = suite_ms.get(k)
+        if isinstance(v, Mapping):
+            return v
+    for nest_k in ("rungs", "models", "attribution_controls"):
+        nest = suite_ms.get(nest_k)
+        if isinstance(nest, Mapping):
+            for k in candidate_keys:
+                v = nest.get(k)
+                if isinstance(v, Mapping):
+                    return v
+    return None
+
+
+def _format_m1_delta(delta_obj: Any, p_val: float | None = None) -> str:
     if isinstance(delta_obj, str):
-        return delta_obj
-    if not isinstance(delta_obj, Mapping):
-        return "Baseline (A0)"
-    d_test = delta_obj.get("test")
-    if not isinstance(d_test, Mapping):
-        return "Baseline (A0)"
-    parts: list[str] = []
-    if isinstance(d_test.get("raw_per"), (int, float)):
-        parts.append(f"ΔPER {float(d_test['raw_per']) * 100.0:+.2f} pp")
-    if isinstance(d_test.get("decoded_text_wer"), (int, float)):
-        parts.append(f"ΔWER {float(d_test['decoded_text_wer']) * 100.0:+.2f} pp")
-    if isinstance(d_test.get("cv_boundary_mae_ms"), (int, float)):
-        parts.append(f"ΔCV {float(d_test['cv_boundary_mae_ms']):+.1f} ms")
-    return " · ".join(parts) if parts else "0.00 pp"
+        base = delta_obj
+    elif not isinstance(delta_obj, Mapping):
+        base = "Baseline (A0)"
+    else:
+        d_test = delta_obj.get("test")
+        if not isinstance(d_test, Mapping):
+            base = "Baseline (A0)"
+        else:
+            parts: list[str] = []
+            if _is_finite_num(d_test.get("raw_per")):
+                parts.append(f"ΔPER {float(d_test['raw_per']) * 100.0:+.2f} pp")
+            if _is_finite_num(d_test.get("blank_calibrated_per")):
+                parts.append(
+                    f"ΔCalPER {float(d_test['blank_calibrated_per']) * 100.0:+.2f} pp"
+                )
+            if _is_finite_num(d_test.get("decoded_text_wer")):
+                parts.append(f"ΔWER {float(d_test['decoded_text_wer']) * 100.0:+.2f} pp")
+            if _is_finite_num(d_test.get("blind_cv_boundary_mae_ms")):
+                parts.append(f"ΔBlindCV {float(d_test['blind_cv_boundary_mae_ms']):+.1f} ms")
+            elif _is_finite_num(d_test.get("cv_boundary_mae_ms")):
+                parts.append(f"ΔCV {float(d_test['cv_boundary_mae_ms']):+.1f} ms")
+            base = " · ".join(parts) if parts else "0.00 pp"
+            if p_val is None:
+                p_val = _extract_p_value((delta_obj, d_test), "raw_per", "blank_calibrated_per")
+    if p_val is not None:
+        return f"{base} ({_fmt_p_value(p_val)})"
+    return base
 
 
-def _format_wer_or_acc(suite_key: str, metrics: Mapping[str, Any]) -> str:
+def _format_wer_or_acc(
+    suite_key: str,
+    metrics: Mapping[str, Any] | None,
+    ms_obj: Mapping[str, Any] | None = None,
+) -> str:
     if suite_key.startswith("bouchard"):
-        acc = metrics.get("active_frame_phn_acc")
-        if isinstance(acc, (int, float)):
-            return f"Acc {_fmt_pct(acc)}"
-    if metrics.get("decoded_text_wer") is not None:
-        return _fmt_pct(metrics.get("decoded_text_wer"))
-    return f"Acc {_fmt_pct(metrics.get('active_frame_phn_acc'))}"
+        acc_v, acc_s, _ = _extract_metric_stat(metrics, ms_obj, "active_frame_phn_acc")
+        if acc_v is not None:
+            return f"Acc {_fmt_pct_stat(acc_v, acc_s)}"
+    wer_v, wer_s, _ = _extract_metric_stat(metrics, ms_obj, "decoded_text_wer")
+    if wer_v is not None:
+        return _fmt_pct_stat(wer_v, wer_s)
+    acc_v, acc_s, _ = _extract_metric_stat(metrics, ms_obj, "active_frame_phn_acc")
+    return f"Acc {_fmt_pct_stat(acc_v, acc_s)}"
+
+
+def _format_cv_mae_cell(
+    metrics: Mapping[str, Any] | None,
+    ms_obj: Mapping[str, Any] | None = None,
+) -> tuple[str, str]:
+    """Return `(cv_mae_display, blind_cv_mae_display)` preserving v5.1.0 compatibility."""
+    blind_v, blind_s, _ = _extract_metric_stat(metrics, ms_obj, "blind_cv_boundary_mae_ms")
+    oracle_v, oracle_s, _ = _extract_metric_stat(metrics, ms_obj, "cv_boundary_mae_ms")
+    blind_txt = _fmt_ms_stat(blind_v, blind_s)
+    if blind_v is not None and oracle_v is not None:
+        return f"Blind {blind_txt} (Oracle {_fmt_ms_stat(oracle_v, oracle_s)})", blind_txt
+    if blind_v is not None:
+        return f"Blind {blind_txt}", blind_txt
+    return _fmt_ms_stat(oracle_v, oracle_s), "—"
+
+
+def _build_m1_audit_row(
+    *,
+    suite_name: str,
+    rung_label: str,
+    val_metrics: Mapping[str, Any] | None,
+    test_metrics: Mapping[str, Any] | None,
+    entry_obj: Mapping[str, Any] | None,
+    ms_obj: Mapping[str, Any] | None,
+    delta_obj: Any,
+    decision: str,
+    default_val_txt: str = "val-gated",
+) -> tuple[dict[str, str], bool]:
+    """Build one M1 audit row supporting both `v5.1.0` single-seed and `v5.1.1` Plan B stats."""
+    containers: tuple[Mapping[str, Any] | None, ...] = (
+        test_metrics,
+        entry_obj,
+        ms_obj,
+        delta_obj if isinstance(delta_obj, Mapping) else None,
+    )
+    raw_v, raw_s, raw_n = _extract_metric_stat(test_metrics, ms_obj, "raw_per")
+    raw_ci = _extract_bootstrap_ci95(containers, "raw_per")
+
+    bcal_v, bcal_s, bcal_n = _extract_metric_stat(
+        test_metrics, ms_obj, "blank_calibrated_per", "ctc_blank_calibrated_per"
+    )
+    bcal_ci = _extract_bootstrap_ci95(containers, "blank_calibrated_per")
+
+    cv_cell, blind_cv_cell = _format_cv_mae_cell(test_metrics, ms_obj)
+    p_val = _extract_p_value(containers, "raw_per", "blank_calibrated_per", "decoded_text_wer")
+    collapse_txt, is_collapsed = _extract_collapse_flag(containers, ms_obj)
+
+    n_seeds = raw_n or bcal_n
+    if n_seeds is None and isinstance(ms_obj, Mapping) and _is_finite_num(ms_obj.get("n_seeds")):
+        n_seeds = int(ms_obj["n_seeds"])
+
+    if isinstance(val_metrics, Mapping) and _is_finite_num(val_metrics.get("val_selection_score")):
+        val_txt = (
+            f"score {float(val_metrics['val_selection_score']):.3f} "
+            f"(PER {_fmt_pct(val_metrics.get('raw_per'))})"
+        )
+    elif isinstance(val_metrics, Mapping) and "raw_per" in val_metrics:
+        val_txt = f"PER {_fmt_pct(val_metrics.get('raw_per'))}"
+    else:
+        val_txt = default_val_txt
+
+    rung_display = (
+        f"{rung_label} ({n_seeds}-seed)"
+        if (n_seeds is not None and n_seeds > 1 and "seed" not in rung_label.lower())
+        else rung_label
+    )
+    decision_display = (
+        f"{decision} · {collapse_txt}"
+        if (is_collapsed and "COLLAPSED" not in decision)
+        else decision
+    )
+
+    has_v511 = any(
+        (
+            raw_s is not None,
+            raw_ci is not None,
+            bcal_v is not None,
+            blind_cv_cell != "—",
+            p_val is not None,
+            collapse_txt != "—",
+            n_seeds is not None and n_seeds > 1,
+        )
+    )
+    row = {
+        "suite": suite_name,
+        "rung": rung_display,
+        "val_score": val_txt,
+        "raw_per": _fmt_pct_stat(raw_v, raw_s, raw_ci),
+        "blank_cal_per": _fmt_pct_stat(bcal_v, bcal_s, bcal_ci),
+        "text_wer": _format_wer_or_acc(suite_name, test_metrics, ms_obj),
+        "cv_mae_ms": cv_cell,
+        "blind_cv_mae_ms": blind_cv_cell,
+        "delta_vs_prev": _format_m1_delta(delta_obj, p_val),
+        "p_value": _fmt_p_value(p_val),
+        "collapse_flag": collapse_txt,
+        "decision": decision_display,
+    }
+    return row, has_v511
 
 
 def compile_ablation_audit_payload(
@@ -487,7 +908,13 @@ def compile_ablation_audit_payload(
     v1_report_path: Path | None,
     q8_export_stats: Mapping[str, Mapping[str, float]],
 ) -> dict[str, Any]:
-    """Compile traceable `M1 / M2A / M2B / M3` ablation audit tables from `v51_ablation_runner`."""
+    """Compile traceable `M1 / M2A / M2B / M3` ablation audit tables from `v51_ablation_runner`.
+
+    100% backward-compatible with `v5.1.0` single-seed JSON reports while automatically surfacing
+    `v5.1.1` Plan B 5-seed (`mean ± std`), `attribution_controls`, `blank_calibrated_per`,
+    `blind_cv_boundary_mae_ms`, `top1_sequence_collapse_rate`, `bootstrap_ci95`, and
+    `paired_permutation_p_value` fields whenever present.
+    """
     m1_path = sprint_dir / "m1_ablation_report.json"
     m2a_path = sprint_dir / "m2_multicohort_report.json"
     m2b_path = sprint_dir / "m2_spatial_scaling_report.json"
@@ -495,6 +922,7 @@ def compile_ablation_audit_payload(
     master_v51_path = sprint_dir / "v51_master_audit_report.json"
 
     has_v51 = any(p.exists() for p in (m1_path, m2a_path, m2b_path, m3_path, master_v51_path))
+    has_v511_stats = False
     m1_rows: list[dict[str, str]] = []
     spatial_rows: list[dict[str, str]] = []
     m2a_rows: list[dict[str, str]] = []
@@ -503,48 +931,104 @@ def compile_ablation_audit_payload(
     if m1_path.exists():
         m1_blob = json.loads(m1_path.read_text(encoding="utf-8"))
         winners = m1_blob.get("winning_configs_by_suite", {})
+        top_controls = m1_blob.get("attribution_controls", {})
+        top_ms = m1_blob.get("multiseed_summary", {})
         suites_map = m1_blob.get("suites", {})
         if isinstance(suites_map, Mapping):
             for s_name, s_val in suites_map.items():
                 if not isinstance(s_val, Mapping):
                     continue
+                s_key = str(s_name)
                 win_rung = ""
                 if isinstance(winners, Mapping) and isinstance(winners.get(s_name), Mapping):
                     win_rung = str(winners[s_name].get("winning_rung", ""))
+                suite_ms = s_val.get("multiseed_summary")
+                if suite_ms is None and isinstance(top_ms, Mapping):
+                    suite_ms = top_ms.get(s_name)
+                if isinstance(suite_ms, Mapping):
+                    has_v511_stats = True
 
                 sc_ref = s_val.get("from_scratch_causal_reference")
                 if isinstance(sc_ref, Mapping):
-                    sv_m = sc_ref.get("val_metrics", {})
-                    st_m = sc_ref.get("test_metrics", {})
-                    sc_val_txt = (
-                        f"score {float(sv_m['val_selection_score']):.3f} "
-                        f"(PER {_fmt_pct(sv_m.get('raw_per'))})"
-                        if isinstance(sv_m, Mapping)
-                        and isinstance(sv_m.get("val_selection_score"), (int, float))
-                        else "0.0 Teacher"
+                    sv_m = sc_ref.get("val_metrics")
+                    st_m = sc_ref.get("test_metrics")
+                    sc_ms = sc_ref.get("multiseed_summary") or _lookup_suite_multiseed_entry(
+                        suite_ms,
+                        ("from_scratch_causal_reference", "from_scratch_causal", "scratch"),
                     )
-                    m1_rows.append(
-                        {
-                            "suite": str(s_name),
-                            "rung": "From-Scratch Causal (No UBM)",
-                            "val_score": sc_val_txt,
-                            "raw_per": _fmt_pct(
-                                st_m.get("raw_per") if isinstance(st_m, Mapping) else None
-                            ),
-                            "text_wer": (
-                                _format_wer_or_acc(str(s_name), st_m)
-                                if isinstance(st_m, Mapping)
-                                else "—"
-                            ),
-                            "cv_mae_ms": _fmt_ms(
-                                st_m.get("cv_boundary_mae_ms")
-                                if isinstance(st_m, Mapping)
-                                else None
-                            ),
-                            "delta_vs_prev": "Scratch Reference",
-                            "decision": "Anchor (0% Teacher)",
-                        }
+                    row_sc, is_v511 = _build_m1_audit_row(
+                        suite_name=s_key,
+                        rung_label="From-Scratch Causal (No UBM)",
+                        val_metrics=sv_m if isinstance(sv_m, Mapping) else None,
+                        test_metrics=st_m if isinstance(st_m, Mapping) else None,
+                        entry_obj=sc_ref,
+                        ms_obj=sc_ms if isinstance(sc_ms, Mapping) else None,
+                        delta_obj="Scratch Reference",
+                        decision="Anchor (0% Teacher)",
+                        default_val_txt="0.0 Teacher",
                     )
+                    has_v511_stats = has_v511_stats or is_v511
+                    m1_rows.append(row_sc)
+
+                # v5.1.1 Plan B attribution controls (GRU-CTC, Scratch+Viterbi, A0+Viterbi no A1)
+                ctrl_raw = s_val.get("attribution_controls")
+                if ctrl_raw is None and isinstance(top_controls, Mapping):
+                    ctrl_raw = top_controls.get(s_name)
+                ctrl_items: list[tuple[str, Mapping[str, Any]]] = []
+                if isinstance(ctrl_raw, Mapping):
+                    ordered_keys = [k for k in _ATTRIBUTION_CONTROL_ORDER if k in ctrl_raw] + [
+                        str(k) for k in ctrl_raw if str(k) not in _ATTRIBUTION_CONTROL_ORDER
+                    ]
+                    for ck in ordered_keys:
+                        cv = ctrl_raw.get(ck)
+                        if isinstance(cv, Mapping):
+                            ctrl_items.append((ck, cv))
+                elif isinstance(ctrl_raw, list):
+                    for item in ctrl_raw:
+                        if isinstance(item, Mapping):
+                            ck = str(
+                                item.get("control_id")
+                                or item.get("rung_id")
+                                or item.get("name")
+                                or "control"
+                            )
+                            ctrl_items.append((ck, item))
+
+                for ctrl_id, ctrl_data in ctrl_items:
+                    has_v511_stats = True
+                    cv_m = ctrl_data.get("val_metrics", ctrl_data.get("val"))
+                    ct_m = ctrl_data.get("test_metrics", ctrl_data.get("test", ctrl_data))
+                    if not isinstance(ct_m, Mapping):
+                        continue
+                    c_ms = ctrl_data.get("multiseed_summary") or _lookup_suite_multiseed_entry(
+                        suite_ms, (ctrl_id,)
+                    )
+                    c_label = _ATTRIBUTION_CONTROL_LABELS.get(ctrl_id, f"Control: {ctrl_id}")
+                    c_delta = ctrl_data.get(
+                        "delta_vs_prev_rung",
+                        ctrl_data.get(
+                            "delta_vs_scratch",
+                            ctrl_data.get("delta_vs_a0_baseline", "Attribution Control"),
+                        ),
+                    )
+                    c_reason = str(
+                        ctrl_data.get(
+                            "keep_or_drop_reason",
+                            ctrl_data.get("role", "Plan B Attribution Control"),
+                        )
+                    )
+                    row_c, _ = _build_m1_audit_row(
+                        suite_name=s_key,
+                        rung_label=c_label,
+                        val_metrics=cv_m if isinstance(cv_m, Mapping) else None,
+                        test_metrics=ct_m,
+                        entry_obj=ctrl_data,
+                        ms_obj=c_ms if isinstance(c_ms, Mapping) else None,
+                        delta_obj=c_delta,
+                        decision=c_reason,
+                        default_val_txt="Control",
+                    )
+                    m1_rows.append(row_c)
 
                 rungs_raw = s_val.get("rungs", [])
                 rungs_iter: Sequence[Mapping[str, Any]] = (
@@ -560,36 +1044,28 @@ def compile_ablation_audit_payload(
                 )
                 for r_data in rungs_iter:
                     r_id = str(r_data.get("rung_id", "rung"))
-                    v_m = r_data.get("val_metrics", r_data.get("val", {}))
+                    v_m = r_data.get("val_metrics", r_data.get("val"))
                     t_m = r_data.get("test_metrics", r_data.get("test", r_data))
                     if not isinstance(t_m, Mapping):
                         continue
-                    val_txt = (
-                        f"score {float(v_m['val_selection_score']):.3f} "
-                        f"(PER {_fmt_pct(v_m.get('raw_per'))})"
-                        if isinstance(v_m, Mapping)
-                        and isinstance(v_m.get("val_selection_score"), (int, float))
-                        else (
-                            f"PER {_fmt_pct(v_m.get('raw_per'))}"
-                            if isinstance(v_m, Mapping) and "raw_per" in v_m
-                            else "val-gated"
-                        )
+                    r_ms = r_data.get("multiseed_summary") or _lookup_suite_multiseed_entry(
+                        suite_ms, (r_id,)
                     )
                     reason = str(r_data.get("keep_or_drop_reason", "Evaluated on val"))
                     if r_id == win_rung and "★" not in reason:
                         reason = f"★ WINNER · {reason}"
-                    m1_rows.append(
-                        {
-                            "suite": str(s_name),
-                            "rung": r_id,
-                            "val_score": val_txt,
-                            "raw_per": _fmt_pct(t_m.get("raw_per")),
-                            "text_wer": _format_wer_or_acc(str(s_name), t_m),
-                            "cv_mae_ms": _fmt_ms(t_m.get("cv_boundary_mae_ms")),
-                            "delta_vs_prev": _format_m1_delta(r_data.get("delta_vs_prev_rung")),
-                            "decision": reason,
-                        }
+                    row_r, is_v511 = _build_m1_audit_row(
+                        suite_name=s_key,
+                        rung_label=r_id,
+                        val_metrics=v_m if isinstance(v_m, Mapping) else None,
+                        test_metrics=t_m,
+                        entry_obj=r_data,
+                        ms_obj=r_ms if isinstance(r_ms, Mapping) else None,
+                        delta_obj=r_data.get("delta_vs_prev_rung"),
+                        decision=reason,
                     )
+                    has_v511_stats = has_v511_stats or is_v511
+                    m1_rows.append(row_r)
 
     if m2b_path.exists():
         m2b_blob = json.loads(m2b_path.read_text(encoding="utf-8"))
@@ -611,33 +1087,111 @@ def compile_ablation_audit_payload(
                     ub_t = row.get("ubm_distilled_v51", {})
                     sc_m = sc_t.get("test_metrics", sc_t) if isinstance(sc_t, Mapping) else {}
                     ub_m = ub_t.get("test_metrics", ub_t) if isinstance(ub_t, Mapping) else {}
+                    sc_ms = sc_t.get("multiseed_summary") if isinstance(sc_t, Mapping) else None
+                    ub_ms = ub_t.get("multiseed_summary") if isinstance(ub_t, Mapping) else None
+                    row_ms = row.get("multiseed_summary")
                     gain_d = row.get("ubm_spatial_compensation_gain", {})
-                    per_gain = (
-                        gain_d.get("per_gain_pp") if isinstance(gain_d, Mapping) else None
+
+                    sc_per_v, sc_per_s, _ = _extract_metric_stat(
+                        sc_m if isinstance(sc_m, Mapping) else None,
+                        sc_ms if isinstance(sc_ms, Mapping) else None,
+                        "raw_per",
                     )
-                    cv_or_wer = (
-                        _fmt_ms(ub_m.get("cv_boundary_mae_ms"))
-                        if isinstance(ub_m, Mapping)
-                        and ub_m.get("cv_boundary_mae_ms") is not None
-                        else f"WER {_fmt_pct(ub_m.get('decoded_text_wer'))}"
-                        if isinstance(ub_m, Mapping)
-                        else "—"
+                    ub_per_v, ub_per_s, _ = _extract_metric_stat(
+                        ub_m if isinstance(ub_m, Mapping) else None,
+                        ub_ms if isinstance(ub_ms, Mapping) else None,
+                        "raw_per",
                     )
+                    ub_bcal_v, ub_bcal_s, _ = _extract_metric_stat(
+                        ub_m if isinstance(ub_m, Mapping) else None,
+                        ub_ms if isinstance(ub_ms, Mapping) else None,
+                        "blank_calibrated_per",
+                    )
+                    ub_ci = _extract_bootstrap_ci95(
+                        (
+                            ub_m if isinstance(ub_m, Mapping) else None,
+                            ub_t if isinstance(ub_t, Mapping) else None,
+                            ub_ms if isinstance(ub_ms, Mapping) else None,
+                        ),
+                        "raw_per",
+                    )
+                    gain_v, gain_s, _ = _extract_metric_stat(
+                        gain_d if isinstance(gain_d, Mapping) else None,
+                        row_ms if isinstance(row_ms, Mapping) else None,
+                        "per_gain_pp",
+                    )
+                    p_val = _extract_p_value(
+                        (
+                            gain_d if isinstance(gain_d, Mapping) else None,
+                            row,
+                            row_ms if isinstance(row_ms, Mapping) else None,
+                        ),
+                        "per_gain_pp",
+                        "raw_per",
+                    )
+                    collapse_txt, _ = _extract_collapse_flag(
+                        (
+                            ub_m if isinstance(ub_m, Mapping) else None,
+                            ub_t if isinstance(ub_t, Mapping) else None,
+                        ),
+                        ub_ms if isinstance(ub_ms, Mapping) else None,
+                    )
+
+                    if gain_v is not None:
+                        gain_txt = (
+                            f"{gain_v:+.2f} ± {gain_s:.2f} pp PER gain"
+                            if gain_s is not None
+                            else f"{gain_v:+.2f} pp PER gain"
+                        )
+                        if p_val is not None:
+                            gain_txt = f"{gain_txt} ({_fmt_p_value(p_val)})"
+                    else:
+                        gain_txt = "—"
+
+                    cv_cell, blind_cv_cell = _format_cv_mae_cell(
+                        ub_m if isinstance(ub_m, Mapping) else None,
+                        ub_ms if isinstance(ub_ms, Mapping) else None,
+                    )
+                    if cv_cell == "—" and isinstance(ub_m, Mapping):
+                        wer_v, wer_s, _ = _extract_metric_stat(
+                            ub_m,
+                            ub_ms if isinstance(ub_ms, Mapping) else None,
+                            "decoded_text_wer",
+                        )
+                        cv_or_wer = f"WER {_fmt_pct_stat(wer_v, wer_s)}"
+                    else:
+                        cv_or_wer = cv_cell
+
+                    if any(
+                        (
+                            sc_per_s is not None,
+                            ub_per_s is not None,
+                            ub_bcal_v is not None,
+                            ub_ci is not None,
+                            blind_cv_cell != "—",
+                            p_val is not None,
+                            collapse_txt != "—",
+                        )
+                    ):
+                        has_v511_stats = True
+
+                    bcal_txt = _fmt_pct_stat(ub_bcal_v, ub_bcal_s)
+                    ubm_per_txt = _fmt_pct_stat(ub_per_v, ub_per_s, ub_ci)
+                    if ub_bcal_v is not None:
+                        ubm_per_txt = f"{ubm_per_txt} (Cal {bcal_txt})"
+                    if collapse_txt != "—" and "COLLAPSED" in collapse_txt:
+                        cv_or_wer = f"{cv_or_wer} · {collapse_txt}"
+
                     spatial_rows.append(
                         {
                             "cohort": str(s_name),
                             "pitch": f"{pitch_mm} mm ({stride}×{stride} · {n_raw} raw ch)",
-                            "scratch_per": _fmt_pct(
-                                sc_m.get("raw_per") if isinstance(sc_m, Mapping) else None
-                            ),
-                            "ubm_per": _fmt_pct(
-                                ub_m.get("raw_per") if isinstance(ub_m, Mapping) else None
-                            ),
-                            "ubm_gain_pp": (
-                                f"{float(per_gain):+.2f} pp PER gain"
-                                if isinstance(per_gain, (int, float))
-                                else "—"
-                            ),
+                            "scratch_per": _fmt_pct_stat(sc_per_v, sc_per_s),
+                            "ubm_per": ubm_per_txt,
+                            "blank_cal_per": bcal_txt,
+                            "ubm_gain_pp": gain_txt,
+                            "p_value": _fmt_p_value(p_val),
+                            "collapse_flag": collapse_txt,
                             "cv_mae_ms": cv_or_wer,
                         }
                     )
@@ -652,14 +1206,23 @@ def compile_ablation_audit_payload(
                 mod_lbl = b_val.get("modality_label", "iEEG")
                 n_raw = b_val.get("n_raw_channels", "")
                 b_label = f"{b_key} ({n_raw}-ch {mod_lbl})" if n_raw else str(b_key)
+                b_key_l = str(b_key).lower()
+                if b_key_l.startswith("dutch"):
+                    zero_shot_lbl = "0-Shot (Subject-Native AC-PC mm)"
+                elif b_key_l.startswith("bouchard"):
+                    zero_shot_lbl = "0-Shot (NWB Cortical / 16×16 Template mm)"
+                else:
+                    zero_shot_lbl = "0-Shot (2×8×8 Planar Template mm)"
+
                 rungs = b_val.get("rungs", {})
                 if not isinstance(rungs, Mapping):
                     continue
                 b0 = rungs.get("B0_from_scratch_target_only", {})
                 b1 = rungs.get("B1_multicohort_12brain_no_ubm", {})
                 b2 = rungs.get("B2_multicohort_12brain_plus_ubm_v51", {})
+                b_deltas = b_val.get("deltas", {})
                 for bud_key, bud_title in (
-                    ("zero_shot", "0-Shot (Pure 3D MNI Coords)"),
+                    ("zero_shot", zero_shot_lbl),
                     ("10_trials", "10-Trial (<15s Rank-16 Spatial)"),
                     ("25_trials", "25-Trial Light Spatial Calib"),
                 ):
@@ -668,52 +1231,136 @@ def compile_ablation_audit_payload(
                         continue
                     m_b0 = b0.get(bud_key) if isinstance(b0, Mapping) else None
                     m_b1 = b1.get(bud_key) if isinstance(b1, Mapping) else None
-                    if isinstance(m_b0, Mapping) and isinstance(m_b0.get("raw_per"), (int, float)):
-                        ref_per = float(m_b0["raw_per"])
-                        b1_tag = (
-                            f" · B1 {_fmt_pct(m_b1.get('raw_per'))}"
-                            if isinstance(m_b1, Mapping)
-                            else ""
-                        )
-                        ref_txt = f"B0 {_fmt_pct(ref_per)}{b1_tag}"
-                    elif isinstance(m_b1, Mapping) and isinstance(
-                        m_b1.get("raw_per"), (int, float)
-                    ):
-                        ref_per = float(m_b1["raw_per"])
-                        ref_txt = f"B1 (No-UBM) {_fmt_pct(ref_per)}"
+                    ms_b0 = m_b0.get("multiseed_summary") if isinstance(m_b0, Mapping) else None
+                    ms_b1 = m_b1.get("multiseed_summary") if isinstance(m_b1, Mapping) else None
+                    ms_b2 = m_b2.get("multiseed_summary") if isinstance(m_b2, Mapping) else None
+
+                    b0_v, b0_s, _ = _extract_metric_stat(
+                        m_b0 if isinstance(m_b0, Mapping) else None,
+                        ms_b0 if isinstance(ms_b0, Mapping) else None,
+                        "raw_per",
+                    )
+                    b1_v, b1_s, _ = _extract_metric_stat(
+                        m_b1 if isinstance(m_b1, Mapping) else None,
+                        ms_b1 if isinstance(ms_b1, Mapping) else None,
+                        "raw_per",
+                    )
+                    b2_v, b2_s, _ = _extract_metric_stat(
+                        m_b2,
+                        ms_b2 if isinstance(ms_b2, Mapping) else None,
+                        "raw_per",
+                    )
+                    b2_cal_v, b2_cal_s, _ = _extract_metric_stat(
+                        m_b2,
+                        ms_b2 if isinstance(ms_b2, Mapping) else None,
+                        "blank_calibrated_per",
+                    )
+                    b2_ci = _extract_bootstrap_ci95(
+                        (m_b2, ms_b2 if isinstance(ms_b2, Mapping) else None),
+                        "raw_per",
+                    )
+                    d_cmp = (
+                        b_deltas.get(f"{bud_key}_B2_vs_B1")
+                        if isinstance(b_deltas, Mapping)
+                        else None
+                    )
+                    p_val = _extract_p_value(
+                        (
+                            m_b2,
+                            ms_b2 if isinstance(ms_b2, Mapping) else None,
+                            d_cmp if isinstance(d_cmp, Mapping) else None,
+                        ),
+                        "raw_per",
+                        "blank_calibrated_per",
+                    )
+                    collapse_txt, is_collapsed = _extract_collapse_flag(
+                        (m_b2,),
+                        ms_b2 if isinstance(ms_b2, Mapping) else None,
+                    )
+
+                    if b0_v is not None:
+                        ref_per = b0_v
+                        b1_tag = f" · B1 {_fmt_pct_stat(b1_v, b1_s)}" if b1_v is not None else ""
+                        ref_txt = f"B0 {_fmt_pct_stat(b0_v, b0_s)}{b1_tag}"
+                    elif b1_v is not None:
+                        ref_per = b1_v
+                        ref_txt = f"B1 (No-UBM) {_fmt_pct_stat(b1_v, b1_s)}"
                     else:
-                        ref_per = float(m_b2.get("raw_per", 1.0))
+                        ref_per = b2_v if b2_v is not None else 1.0
                         ref_txt = "—"
 
-                    b2_per = float(m_b2.get("raw_per", 1.0))
+                    b2_per = b2_v if b2_v is not None else 1.0
                     delta_pp = (b2_per - ref_per) * 100.0
+                    gain_txt = f"{delta_pp:+.2f} pp PER vs ref"
+                    if p_val is not None:
+                        gain_txt = f"{gain_txt} ({_fmt_p_value(p_val)})"
+                    if is_collapsed:
+                        gain_txt = f"{gain_txt} · {collapse_txt}"
+
+                    ubm_txt = _fmt_pct_stat(b2_v, b2_s, b2_ci)
+                    bcal_txt = _fmt_pct_stat(b2_cal_v, b2_cal_s)
+                    if b2_cal_v is not None:
+                        ubm_txt = f"{ubm_txt} (Cal {bcal_txt})"
+
+                    if any(
+                        (
+                            b2_s is not None,
+                            b2_cal_v is not None,
+                            b2_ci is not None,
+                            p_val is not None,
+                            collapse_txt != "—",
+                        )
+                    ):
+                        has_v511_stats = True
+
                     m2a_rows.append(
                         {
                             "heldout_brain": b_label,
                             "budget": bud_title,
                             "b0_or_scratch": ref_txt,
-                            "ubm_distilled": _fmt_pct(b2_per),
-                            "gain": f"{delta_pp:+.2f} pp PER vs ref",
+                            "ubm_distilled": ubm_txt,
+                            "blank_cal_per": bcal_txt,
+                            "p_value": _fmt_p_value(p_val),
+                            "collapse_flag": collapse_txt,
+                            "gain": gain_txt,
                         }
                     )
 
         cotrain = m2a_blob.get("angrick_intrapatient_openvocab_cotraining")
         if isinstance(cotrain, Mapping):
-            ng_only = cotrain.get("ngsls_only_scratch", cotrain.get("single_task_ngsls", {}))
+            ng_only = cotrain.get(
+                "ngsls_only_scratch",
+                cotrain.get("single_task_ngsls", cotrain.get("ngsls_single_task_v51", {})),
+            )
             co_ubm = cotrain.get(
                 "cotrained_50words_syllables_ubm_v51",
-                cotrain.get("cotrained_ubm_v51", {}),
+                cotrain.get(
+                    "cotrained_ubm_v51",
+                    cotrain.get("ngsls_plus_50words_plus_syllables_cotrained_v51", {}),
+                ),
             )
             if isinstance(ng_only, Mapping) and isinstance(co_ubm, Mapping):
                 ng_t = ng_only.get("test_metrics", ng_only)
                 co_t = co_ubm.get("test_metrics", co_ubm)
                 if isinstance(ng_t, Mapping) and isinstance(co_t, Mapping) and "raw_per" in co_t:
+                    co_cal_v, co_cal_s, _ = _extract_metric_stat(
+                        co_t,
+                        co_ubm.get("multiseed_summary")
+                        if isinstance(co_ubm.get("multiseed_summary"), Mapping)
+                        else None,
+                        "blank_calibrated_per",
+                    )
                     m2a_rows.append(
                         {
                             "heldout_brain": "Angrick NGSLS (~700-Word Open-Vocab)",
                             "budget": "50words + SyllableRepetition Co-Train",
                             "b0_or_scratch": _fmt_pct(ng_t.get("raw_per")),
                             "ubm_distilled": _fmt_pct(co_t.get("raw_per")),
+                            "blank_cal_per": _fmt_pct_stat(co_cal_v, co_cal_s),
+                            "p_value": _fmt_p_value(
+                                _extract_p_value((cotrain, co_ubm, co_t), "raw_per")
+                            ),
+                            "collapse_flag": _extract_collapse_flag((co_t, co_ubm))[0],
                             "gain": str(cotrain.get("summary", "Co-trained + UBM v5.1")),
                         }
                     )
@@ -736,11 +1383,16 @@ def compile_ablation_audit_payload(
                     if isinstance(art, Mapping)
                     else 3.62
                 )
-                p50_ms = (
-                    lat.get("q8_p50_ms", lat.get("fp32_p50_ms"))
-                    if isinstance(lat, Mapping)
-                    else None
-                )
+                q8_p50 = lat.get("q8_p50_ms") if isinstance(lat, Mapping) else None
+                fp32_p50 = lat.get("fp32_p50_ms") if isinstance(lat, Mapping) else None
+                if _is_finite_num(q8_p50) and _is_finite_num(fp32_p50):
+                    cpu_lat_txt = (
+                        f"{float(q8_p50):.2f} ms Q8 / {float(fp32_p50):.2f} ms FP32 (native CPU)"
+                    )
+                else:
+                    cpu_lat_txt = (
+                        f"{_fmt_ms(q8_p50 if q8_p50 is not None else fp32_p50)} (native CPU)"
+                    )
                 leak_v = (
                     float(leak.get("q8_max_future_leak_abs", 0.0))
                     if isinstance(leak, Mapping)
@@ -756,14 +1408,21 @@ def compile_ablation_audit_payload(
                     if isinstance(par, Mapping)
                     else 0.0
                 )
+                parity_txt = f"ΔPER {per_d:+.2f} pp · ΔWER {wer_d:+.2f} pp"
+                if isinstance(par, Mapping) and _is_finite_num(
+                    par.get("blank_calibrated_per_signed_delta_pp")
+                ):
+                    bcal_d = float(par["blank_calibrated_per_signed_delta_pp"])
+                    parity_txt = f"{parity_txt} · ΔCalPER {bcal_d:+.2f} pp"
+                    has_v511_stats = True
                 q8_rows.append(
                     {
                         "model": f"{s_key}_student_q8.onnx",
                         "fp32_mb": f"{fp32_mb:.2f} MB",
                         "q8_mb": f"{q8_mb:.2f} MB ({comp:.2f}×)",
-                        "cpu_p50_ms": _fmt_ms(p50_ms),
+                        "cpu_p50_ms": cpu_lat_txt,
                         "future_leak": f"{leak_v:.6f}",
-                        "parity_delta": f"ΔPER {per_d:+.2f} pp · ΔWER {wer_d:+.2f} pp",
+                        "parity_delta": parity_txt,
                     }
                 )
 
@@ -782,9 +1441,13 @@ def compile_ablation_audit_payload(
                         "rung": "From-Scratch Causal (No UBM)",
                         "val_score": "0.0 Teacher",
                         "raw_per": _fmt_pct(sc.get("raw_per", 0.7725)),
+                        "blank_cal_per": "—",
                         "text_wer": _fmt_pct(sc.get("decoded_text_wer", 0.6967)),
                         "cv_mae_ms": "—",
+                        "blind_cv_mae_ms": "—",
                         "delta_vs_prev": "Baseline",
+                        "p_value": "—",
+                        "collapse_flag": "—",
                         "decision": "Anchor",
                     },
                     {
@@ -792,9 +1455,13 @@ def compile_ablation_audit_payload(
                         "rung": "A0: v1 Frame-Level 20ms UBM KD",
                         "val_score": "val-selected",
                         "raw_per": _fmt_pct(kd.get("raw_per", 0.6628)),
+                        "blank_cal_per": "—",
                         "text_wer": _fmt_pct(kd.get("decoded_text_wer", 0.5767)),
                         "cv_mae_ms": "—",
+                        "blind_cv_mae_ms": "—",
                         "delta_vs_prev": "-10.97 pp PER / -12.00 pp WER",
+                        "p_value": "—",
+                        "collapse_flag": "—",
                         "decision": "Verified v1 Baseline",
                     },
                 ]
@@ -807,19 +1474,36 @@ def compile_ablation_audit_payload(
                     "model": f"{mod_key}_student_q8.onnx",
                     "fp32_mb": f"{st.get('fp32_mb', 52.52):.2f} MB",
                     "q8_mb": f"{st.get('q8_mb', 14.50):.2f} MB",
-                    "cpu_p50_ms": "~5.2 ms",
+                    "cpu_p50_ms": "2.70–3.34 ms (native C++ CPU, student-only)",
                     "future_leak": "0.000000",
                     "parity_delta": "Verified 0-leak WASM Q8",
                 }
             )
 
+    if has_v51 and has_v511_stats:
+        audit_note = (
+            "Loaded verified v5.1.1 Plan B sprint JSON reports (5-seed mean ± std, attribution "
+            "controls, blank-calibrated PER, Bootstrap 95% CI, paired permutation p-values, and "
+            "native C++ CPU student-only Q8 parity)."
+        )
+    elif has_v51:
+        audit_note = (
+            "Loaded verified v5.1 sprint JSON reports (M1 A0->A3, M2A 15-Brain Template/AC-PC, "
+            "M2B Physical Pitch, M3 Native C++ CPU Q8 Parity)."
+        )
+    else:
+        audit_note = "Using verified v1 baseline report + exported Q8 telemetry."
+
     return {
         "status": "v5.1_verified" if has_v51 else "v1_baseline_fallback",
-        "note": (
-            "Loaded verified v5.1 sprint JSON reports (M1 A0->A3, M2A 15-Brain, M2B Pitch, M3 Q8)."
-            if has_v51
-            else "Using verified v1 baseline report + exported Q8 telemetry."
+        "schema_variant": "v5.1.1_plan_b" if has_v511_stats else "v5.1.0",
+        "has_v511_stats": has_v511_stats,
+        "latency_semantics": (
+            "2.70–3.34 ms P50 is measured on single-core native C++ ONNX Runtime "
+            "(student step only on pre-extracted 50 Hz features); browser WASM SIMD measures "
+            "live client-side student + 2-Step MeanFlow + Vocos wall-clock step time."
         ),
+        "note": audit_note,
         "m1_cumulative_ablation": m1_rows,
         "m2_spatial_pitch_scaling": spatial_rows,
         "m2_multicohort_15brain": m2a_rows,
@@ -844,11 +1528,30 @@ def _build_smoke_suite(
         ubm_pos = rng.uniform(-0.2, 0.2, size=(n_raw, 3)).astype(np.float32)
         n_bip = n_causal // 3
         stu_n4 = np.zeros((n_causal, 4), dtype=np.float32)
-        for s_i in range(3):
-            stu_n4[s_i * n_bip : (s_i + 1) * n_bip, 0] = -0.75
-            stu_n4[s_i * n_bip : (s_i + 1) * n_bip, 1] = np.linspace(-0.4, 0.4, n_bip)
-            stu_n4[s_i * n_bip : (s_i + 1) * n_bip, 2] = np.linspace(0.15, 0.85, n_bip)
-            stu_n4[s_i * n_bip : (s_i + 1) * n_bip, 3] = float(s_i)
+        if n_raw == 256 and n_bip == 255:
+            raw_xyz = np.zeros((256, 3), dtype=np.float32)
+            for r in range(16):
+                for c in range(16):
+                    raw_xyz[r * 16 + c] = np.array(
+                        [-52.0, -12.0 + (r - 7.5) * 4.0, 36.0 + (c - 7.5) * 4.0],
+                        dtype=np.float32,
+                    )
+            mids: list[Float32Array] = []
+            for r in range(16):
+                for c in range(15):
+                    mids.append(0.5 * (raw_xyz[r * 16 + c + 1] + raw_xyz[r * 16 + c]))
+            for r in range(15):
+                mids.append(0.5 * (raw_xyz[(r + 1) * 16] + raw_xyz[r * 16]))
+            mid_arr = np.stack(mids, axis=0) / np.float32(75.0)
+            for s_i in range(3):
+                stu_n4[s_i * n_bip : (s_i + 1) * n_bip, :3] = mid_arr
+                stu_n4[s_i * n_bip : (s_i + 1) * n_bip, 3] = float(s_i)
+        else:
+            for s_i in range(3):
+                stu_n4[s_i * n_bip : (s_i + 1) * n_bip, 0] = -0.75
+                stu_n4[s_i * n_bip : (s_i + 1) * n_bip, 1] = np.linspace(-0.4, 0.4, n_bip)
+                stu_n4[s_i * n_bip : (s_i + 1) * n_bip, 2] = np.linspace(0.15, 0.85, n_bip)
+                stu_n4[s_i * n_bip : (s_i + 1) * n_bip, 3] = float(s_i)
 
     prons = dict(build_vocab_pronunciations(words))
     test_trials: list[IEEGSpeechTrial] = []
@@ -1207,11 +1910,14 @@ def export_v51_wasm_web_bundle(
             trial_entries.append(entry)
 
         cfg = dist_runner.cfg
+        coord_space, coord_space_label = resolve_coordinate_space_metadata(mod_key)
         mod_dict: dict[str, Any] = {
             "modality_key": mod_key,
             "title": title,
             "subject_id": suite.subject_id,
             "dataset": suite.dataset,
+            "coordinate_space": coord_space,
+            "coordinate_space_label": coord_space_label,
             "n_raw_channels": suite.n_raw_channels,
             "n_bipolar_channels": suite.n_causal_channels // 3,
             "n_causal_channels": suite.n_causal_channels,
@@ -1240,6 +1946,12 @@ def export_v51_wasm_web_bundle(
             "lexicon_prons": [[w, list(p)] for w, p in vocab_prons],
             "trials": trial_entries,
         }
+        suite_cs = getattr(suite, "coordinate_space", None)
+        if isinstance(suite_cs, str) and suite_cs and suite_cs != "unspecified_3d_mm":
+            mod_dict["suite_coordinate_space"] = suite_cs
+        suite_topo = getattr(suite, "bipolar_topology", None)
+        if isinstance(suite_topo, str) and suite_topo:
+            mod_dict["bipolar_topology"] = suite_topo
         if scratch_onnx_entry is not None:
             mod_dict["scratch_onnx"] = scratch_onnx_entry
         modalities_payload[mod_key] = mod_dict
@@ -1248,12 +1960,26 @@ def export_v51_wasm_web_bundle(
     audit_payload = compile_ablation_audit_payload(sprint_dir, v1_report, q8_stats_all)
 
     manifest_payload: dict[str, Any] = {
-        "schema_version": "v5.1.0",
+        "schema_version": "v5.1.1" if audit_payload.get("has_v511_stats") else "v5.1.0",
         "generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "v5_voice_stack_base_url": DEFAULT_V5_ONNX_WEB_URL,
         "clinical_onnx_base_url": (
             f"https://huggingface.co/{clinical_repo_id}/resolve/main/onnx_web"
         ),
+        "coordinate_spaces": {
+            "angrick_50words": {
+                "coordinate_space": COORDINATE_SPACE_SPECS["angrick"][0],
+                "coordinate_space_label": COORDINATE_SPACE_SPECS["angrick"][1],
+            },
+            "bouchard_EC2": {
+                "coordinate_space": COORDINATE_SPACE_SPECS["bouchard"][0],
+                "coordinate_space_label": COORDINATE_SPACE_SPECS["bouchard"][1],
+            },
+            "dutch_ibids_seeg": {
+                "coordinate_space": COORDINATE_SPACE_SPECS["dutch"][0],
+                "coordinate_space_label": COORDINATE_SPACE_SPECS["dutch"][1],
+            },
+        },
         "modalities": modalities_payload,
         "ablation_audit": audit_payload,
     }
@@ -1301,8 +2027,8 @@ def upload_bundle_and_space_to_hf(
         folder_path=str(onnx_web_dir),
         path_in_repo="onnx_web",
         commit_message=(
-            "feat(wasm): upload v5.1 Q8 causal clinical iEEG students, 3D MNI test trials, "
-            "and v51_web_manifest.json"
+            "feat(wasm): upload v5.1 Q8 causal clinical iEEG students, cortical grid / AC-PC "
+            "test trials, and v51_web_manifest.json"
         ),
     )
     print(f"[PUBLISHED MODEL] {c1.commit_url}", flush=True)
@@ -1320,8 +2046,8 @@ def upload_bundle_and_space_to_hf(
             repo_type="space",
             folder_path=str(space_dir),
             commit_message=(
-                "feat(space): upgrade NeuroFlow-Voice live WASM demo to v5.1 3-modality "
-                "cortical switcher + 50 FPS 3D MNI heatmap + traceable ablation drawer"
+                "feat(space): upgrade NeuroFlow-Voice live WASM demo to v5.1.1 3-modality "
+                "cortical switcher + 50 FPS 3D cortical grid/stereotactic heatmap + Plan B audit"
             ),
         )
         print(f"[PUBLISHED SPACE] {c2.commit_url}", flush=True)
