@@ -135,6 +135,83 @@ def build_seeg_bipolar_pairs(channel_names: Sequence[str]) -> list[tuple[int, in
     return pairs
 
 
+def build_ecog_2d_grid_bipolar_pairs(
+    n_rows: int,
+    n_cols: int,
+    *,
+    n_grids: int = 1,
+    grid_prefixes: Sequence[str] | None = None,
+    extra_orthogonal_pair_per_grid: bool = False,
+) -> list[tuple[int, int, str]]:
+    """Build exact 1-step physical 2D ECoG grid bipolar pairs with zero cross-row wrap.
+
+    For each grid `g in range(n_grids)` with row-major contact layout `(r, c) -> r * n_cols + c`:
+      - Row-adjacent pairs `(r, c + 1) - (r, c)` for `r in range(n_rows)`, `c in range(n_cols - 1)`
+        (`n_rows * (n_cols - 1)` pairs);
+      - Column-0 vertical pairs `(r + 1, 0) - (r, 0)` for `r in range(n_rows - 1)` (`n_rows - 1`
+        pairs), preserving full rank across rows without any cross-row boundary wrap (`GA8-GA9`);
+      - Optional orthogonal vertical pair `(1, 1) - (0, 1)` when `extra_orthogonal_pair_per_grid`
+        is `True` and `n_rows >= 2 and n_cols >= 2`.
+    """
+    if n_rows < 1 or n_cols < 1:
+        raise ValueError(f"n_rows and n_cols must be >= 1, got ({n_rows}, {n_cols}).")
+    if n_grids < 1:
+        raise ValueError(f"n_grids must be >= 1, got {n_grids}.")
+
+    if grid_prefixes is None:
+        if n_grids == 1:
+            prefixes: tuple[str, ...] = ("G",)
+        else:
+            prefixes = tuple(
+                f"G{chr(ord('A') + g)}" if g < 26 else f"G{g + 1}" for g in range(n_grids)
+            )
+    else:
+        prefixes = tuple(str(p) for p in grid_prefixes)
+        if len(prefixes) != n_grids:
+            raise ValueError(
+                f"grid_prefixes length ({len(prefixes)}) must equal n_grids ({n_grids})."
+            )
+
+    pairs: list[tuple[int, int, str]] = []
+    contacts_per_grid = n_rows * n_cols
+    for g in range(n_grids):
+        base = g * contacts_per_grid
+        prefix = prefixes[g]
+        for r in range(n_rows):
+            row_off = r * n_cols
+            for c in range(n_cols - 1):
+                loc_minus = row_off + c
+                loc_plus = row_off + c + 1
+                pairs.append(
+                    (
+                        base + loc_plus,
+                        base + loc_minus,
+                        f"{prefix}{loc_plus + 1}-{prefix}{loc_minus + 1}",
+                    )
+                )
+        for r in range(n_rows - 1):
+            loc_minus = r * n_cols
+            loc_plus = (r + 1) * n_cols
+            pairs.append(
+                (
+                    base + loc_plus,
+                    base + loc_minus,
+                    f"{prefix}{loc_plus + 1}-{prefix}{loc_minus + 1}",
+                )
+            )
+        if extra_orthogonal_pair_per_grid and n_rows >= 2 and n_cols >= 2:
+            loc_minus = 1
+            loc_plus = n_cols + 1
+            pairs.append(
+                (
+                    base + loc_plus,
+                    base + loc_minus,
+                    f"{prefix}{loc_plus + 1}-{prefix}{loc_minus + 1}",
+                )
+            )
+    return pairs
+
+
 @dataclass(frozen=True, slots=True)
 class CausalIEEGConfig:
     """Configuration for sample-exact causal multi-subband sEEG feature extraction."""
@@ -158,11 +235,23 @@ class CausalIEEGExtractor:
         channel_names: Sequence[str],
         cfg: CausalIEEGConfig | None = None,
         scaler: TrainSplitScaler | None = None,
+        bipolar_pairs: Sequence[tuple[int, int, str]] | None = None,
     ) -> None:
         self.cfg = cfg or CausalIEEGConfig()
-        self.bipolar_pairs = build_seeg_bipolar_pairs(channel_names)
+        if bipolar_pairs is not None:
+            self.bipolar_pairs = [
+                (int(i_p), int(i_m), str(lbl)) for i_p, i_m, lbl in bipolar_pairs
+            ]
+        else:
+            self.bipolar_pairs = build_seeg_bipolar_pairs(channel_names)
         if not self.bipolar_pairs:
             raise ValueError("Require >= 2 sEEG channels for bipolar derivation.")
+        n_ch = len(channel_names)
+        for i_p, i_m, _ in self.bipolar_pairs:
+            if i_p < 0 or i_m < 0 or (n_ch > 0 and (i_p >= n_ch or i_m >= n_ch)):
+                raise ValueError(
+                    f"Bipolar pair index ({i_p}, {i_m}) out of bounds for {n_ch} channels."
+                )
 
         self._idx_plus = np.array([p[0] for p in self.bipolar_pairs], dtype=np.int64)
         self._idx_minus = np.array([p[1] for p in self.bipolar_pairs], dtype=np.int64)

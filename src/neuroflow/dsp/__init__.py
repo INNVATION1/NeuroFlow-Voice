@@ -6,6 +6,7 @@ from neuroflow.dsp.causal_dsp import (
     CausalSpikeSmoother,
     TrainSplitScaler,
     build_causal_half_gaussian_kernel,
+    build_ecog_2d_grid_bipolar_pairs,
     build_seeg_bipolar_pairs,
     smooth_spikes_causal,
 )
@@ -16,6 +17,7 @@ __all__ = [
     "CausalSpikeSmoother",
     "TrainSplitScaler",
     "build_causal_half_gaussian_kernel",
+    "build_ecog_2d_grid_bipolar_pairs",
     "build_seeg_bipolar_pairs",
     "smooth_spikes_causal",
 ]

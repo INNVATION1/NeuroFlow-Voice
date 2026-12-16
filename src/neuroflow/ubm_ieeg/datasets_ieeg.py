@@ -19,6 +19,7 @@ import csv
 import json
 import math
 import re
+import unicodedata
 import urllib.request
 from dataclasses import dataclass
 from fractions import Fraction
@@ -32,13 +33,13 @@ import numpy as np
 import numpy.typing as npt
 import scipy.io
 import scipy.signal
-import torch
 
 from neuroflow.config import StoragePaths
 from neuroflow.dsp import (
     CausalIEEGConfig,
     CausalIEEGExtractor,
     TrainSplitScaler,
+    build_ecog_2d_grid_bipolar_pairs,
     build_seeg_bipolar_pairs,
 )
 from neuroflow.eval import extract_f0_and_energy_50hz
@@ -120,6 +121,75 @@ _LETTER_FALLBACK_ARPABET: dict[str, str] = {
     "z": "Z",
 }
 
+# Deterministic Dutch orthography -> closest shared B2T ARPAbet (`1..39`) mappings
+_DUTCH_QUADGRAPH_ARPABET: dict[str, tuple[str, ...]] = {
+    "eeuw": ("EY", "UW"),
+    "ieuw": ("IY", "UW"),
+    "isch": ("IY", "S"),
+}
+_DUTCH_TRIGRAPH_ARPABET: dict[str, tuple[str, ...]] = {
+    "sch": ("S", "HH"),
+    "aai": ("AA", "Y"),
+    "ooi": ("OW", "Y"),
+    "oei": ("UW", "Y"),
+    "ouw": ("AW",),
+    "auw": ("AW",),
+    "ieu": ("IY", "UW"),
+    "eeu": ("EY", "UW"),
+}
+_DUTCH_DIGRAPH_ARPABET: dict[str, tuple[str, ...]] = {
+    "sj": ("SH",),
+    "tj": ("CH",),
+    "dj": ("JH",),
+    "ch": ("HH",),
+    "ng": ("NG",),
+    "nk": ("NG", "K"),
+    "ph": ("F",),
+    "qu": ("K", "W"),
+    "th": ("T",),
+    "ck": ("K",),
+    "aa": ("AA",),
+    "ee": ("EY",),
+    "ie": ("IY",),
+    "oo": ("OW",),
+    "oe": ("UW",),
+    "uu": ("UW",),
+    "ui": ("OY",),
+    "eu": ("ER",),
+    "ij": ("AY",),
+    "ei": ("AY",),
+    "ou": ("AW",),
+    "au": ("AW",),
+}
+_DUTCH_LETTER_ARPABET: dict[str, tuple[str, ...]] = {
+    "a": ("AA",),
+    "b": ("B",),
+    "c": ("K",),
+    "d": ("D",),
+    "e": ("EH",),
+    "f": ("F",),
+    "g": ("G",),
+    "h": ("HH",),
+    "i": ("IH",),
+    "j": ("Y",),
+    "k": ("K",),
+    "l": ("L",),
+    "m": ("M",),
+    "n": ("N",),
+    "o": ("AO",),
+    "p": ("P",),
+    "q": ("K",),
+    "r": ("R",),
+    "s": ("S",),
+    "t": ("T",),
+    "u": ("UH",),
+    "v": ("V",),
+    "w": ("W",),
+    "x": ("K", "S"),
+    "y": ("IY",),
+    "z": ("Z",),
+}
+
 
 @dataclass(frozen=True, slots=True)
 class TrainRobustScaler:
@@ -182,6 +252,10 @@ class IEEGDatasetSuite:
     drift_calib_trials: tuple[IEEGSpeechTrial, ...] = ()
     drift_eval_trials: tuple[IEEGSpeechTrial, ...] = ()
     lexicon_words: tuple[str, ...] = ()
+    coordinate_space: str = "unspecified_3d_mm"
+    bipolar_topology: str = "seeg_1d_shaft_adjacent"
+    ubm_rob_median: Float32Array | None = None
+    ubm_rob_iqr: Float32Array | None = None
 
 
 @lru_cache(maxsize=1)
@@ -215,6 +289,56 @@ def english_text_to_b2t_phonemes(text: str) -> Int64Array:
                     if pid != prev_pid:
                         ids.append(int(pid))
                         prev_pid = pid
+    if not ids:
+        ids = [int(PHONEME_STR_TO_B2T_ID["AH"])]
+    return np.asarray(ids, dtype=np.int64)
+
+
+def dutch_word_to_b2t_phonemes(text: str) -> Int64Array:
+    """Deterministically map Dutch text to closest shared B2T ARPAbet IDs (`1..39`).
+
+    Avoids English acoustic Mel-judge frame-argmax jitter on Dutch-iBIDS words by matching
+    canonical Dutch multi-grapheme sequences (`sch, sj, ch, ng, nk, aa, ee, ie, oo, oe, uu, ui,
+    eu, ij, ei, ou, au, ...`) and single letters greedily left-to-right.
+    """
+    pre = text.lower().replace("ç", "s")
+    norm = unicodedata.normalize("NFKD", pre)
+    ascii_text = "".join(ch for ch in norm if not unicodedata.combining(ch))
+    tokens = re.findall(r"[a-z]+", ascii_text)
+
+    ids: list[int] = []
+    for word in tokens:
+        i = 0
+        n = len(word)
+        prev_pid = -1
+        while i < n:
+            matched: tuple[str, ...] | None = None
+            step = 1
+            if i + 4 <= n and word[i : i + 4] in _DUTCH_QUADGRAPH_ARPABET:
+                matched = _DUTCH_QUADGRAPH_ARPABET[word[i : i + 4]]
+                step = 4
+            elif i + 3 <= n and word[i : i + 3] in _DUTCH_TRIGRAPH_ARPABET:
+                matched = _DUTCH_TRIGRAPH_ARPABET[word[i : i + 3]]
+                step = 3
+            elif i + 2 <= n and word[i : i + 2] in _DUTCH_DIGRAPH_ARPABET:
+                matched = _DUTCH_DIGRAPH_ARPABET[word[i : i + 2]]
+                step = 2
+            else:
+                ch = word[i]
+                if ch == "c" and (i + 1 < n) and word[i + 1] in ("e", "i", "y"):
+                    matched = ("S",)
+                else:
+                    matched = _DUTCH_LETTER_ARPABET.get(ch)
+                step = 1
+
+            if matched is not None:
+                for arp in matched:
+                    pid = PHONEME_STR_TO_B2T_ID.get(arp)
+                    if pid is not None and 0 < pid < B2T_SIL_ID and pid != prev_pid:
+                        ids.append(int(pid))
+                        prev_pid = int(pid)
+            i += step
+
     if not ids:
         ids = [int(PHONEME_STR_TO_B2T_ID["AH"])]
     return np.asarray(ids, dtype=np.int64)
@@ -321,7 +445,13 @@ def _build_angrick_128ch_anatomical_coords() -> tuple[
                 idx += 1
     ch_tuple = tuple(grid_names)
     ubm_pos = (xyz_mm * UBM_POSITION_FACTOR_MM_TO_SCALED_M).astype(np.float32)
-    bip_pairs = build_seeg_bipolar_pairs(ch_tuple)
+    bip_pairs = build_ecog_2d_grid_bipolar_pairs(
+        8,
+        8,
+        n_grids=2,
+        grid_prefixes=("GA", "GB"),
+        extra_orthogonal_pair_per_grid=False,
+    )
     stu_n4 = _build_bipolar_coords_from_xyz_mm(xyz_mm, bip_pairs)
     return ch_tuple, ubm_pos, stu_n4
 
@@ -530,18 +660,24 @@ def _save_suite_cache(cache_dir: Path, suite: IEEGDatasetSuite) -> None:
                 "cv_transition_frame_50hz": tr.cv_transition_frame_50hz,
             }
         )
-    np.savez(
-        cache_dir / "geometry.npz",
-        ubm_pos=suite.ubm_channel_positions,
-        stu_coords=suite.student_coords_n4,
-        ch_valid=suite.channel_valid_mask,
-    )
+    geo_kw: dict[str, Any] = {
+        "ubm_pos": suite.ubm_channel_positions,
+        "stu_coords": suite.student_coords_n4,
+        "ch_valid": suite.channel_valid_mask,
+    }
+    if suite.ubm_rob_median is not None:
+        geo_kw["ubm_rob_median"] = np.asarray(suite.ubm_rob_median, dtype=np.float32)
+    if suite.ubm_rob_iqr is not None:
+        geo_kw["ubm_rob_iqr"] = np.asarray(suite.ubm_rob_iqr, dtype=np.float32)
+    np.savez(cache_dir / "geometry.npz", **geo_kw)
     manifest = {
         "suite_name": suite.suite_name,
         "dataset": suite.dataset,
         "subject_id": suite.subject_id,
         "n_raw_channels": suite.n_raw_channels,
         "n_causal_channels": suite.n_causal_channels,
+        "coordinate_space": suite.coordinate_space,
+        "bipolar_topology": suite.bipolar_topology,
         "lexicon_words": list(suite.lexicon_words),
         "trials": records,
     }
@@ -552,7 +688,18 @@ def _save_suite_cache(cache_dir: Path, suite: IEEGDatasetSuite) -> None:
 
 def _load_suite_cache(cache_dir: Path) -> IEEGDatasetSuite:
     manifest = json.loads((cache_dir / "suite_manifest.json").read_text(encoding="utf-8"))
-    geo = np.load(cache_dir / "geometry.npz", allow_pickle=False)
+    with np.load(cache_dir / "geometry.npz", allow_pickle=False) as geo:
+        ubm_pos = np.asarray(geo["ubm_pos"], dtype=np.float32)
+        stu_coords = np.asarray(geo["stu_coords"], dtype=np.float32)
+        ch_valid = np.asarray(geo["ch_valid"], dtype=np.bool_)
+        ubm_rob_median = (
+            np.asarray(geo["ubm_rob_median"], dtype=np.float32)
+            if "ubm_rob_median" in geo
+            else None
+        )
+        ubm_rob_iqr = (
+            np.asarray(geo["ubm_rob_iqr"], dtype=np.float32) if "ubm_rob_iqr" in geo else None
+        )
     buckets: dict[str, list[IEEGSpeechTrial]] = {
         "train": [],
         "val": [],
@@ -561,23 +708,23 @@ def _load_suite_cache(cache_dir: Path) -> IEEGDatasetSuite:
         "drift_eval": [],
     }
     for rec in manifest["trials"]:
-        z = np.load(cache_dir / "trials" / rec["file"], allow_pickle=False)
-        mel = z["mel_50"] if rec.get("has_mel", False) and "mel_50" in z else None
-        tr = IEEGSpeechTrial(
-            trial_id=str(rec["trial_id"]),
-            dataset=str(rec["dataset"]),
-            subject_id=str(rec["subject_id"]),
-            session_id=str(rec["session_id"]),
-            split=str(rec["split"]),
-            text=str(rec["text"]),
-            phoneme_ids_ctc=np.asarray(z["phn_ctc"], dtype=np.int64),
-            frame_phn_50hz=np.asarray(z["phn_50"], dtype=np.int64),
-            ieeg_500hz_f16=np.asarray(z["ieeg_500"], dtype=np.float16),
-            causal_50hz_f16=np.asarray(z["causal_50"], dtype=np.float16),
-            prosody_50hz=np.asarray(z["pro_50"], dtype=np.float32),
-            mel_norm_50hz_f16=np.asarray(mel, dtype=np.float16) if mel is not None else None,
-            cv_transition_frame_50hz=int(rec.get("cv_transition_frame_50hz", -1)),
-        )
+        with np.load(cache_dir / "trials" / rec["file"], allow_pickle=False) as z:
+            mel = z["mel_50"] if rec.get("has_mel", False) and "mel_50" in z else None
+            tr = IEEGSpeechTrial(
+                trial_id=str(rec["trial_id"]),
+                dataset=str(rec["dataset"]),
+                subject_id=str(rec["subject_id"]),
+                session_id=str(rec["session_id"]),
+                split=str(rec["split"]),
+                text=str(rec["text"]),
+                phoneme_ids_ctc=np.asarray(z["phn_ctc"], dtype=np.int64),
+                frame_phn_50hz=np.asarray(z["phn_50"], dtype=np.int64),
+                ieeg_500hz_f16=np.asarray(z["ieeg_500"], dtype=np.float16),
+                causal_50hz_f16=np.asarray(z["causal_50"], dtype=np.float16),
+                prosody_50hz=np.asarray(z["pro_50"], dtype=np.float32),
+                mel_norm_50hz_f16=np.asarray(mel, dtype=np.float16) if mel is not None else None,
+                cv_transition_frame_50hz=int(rec.get("cv_transition_frame_50hz", -1)),
+            )
         buckets.setdefault(tr.split, []).append(tr)
 
     return IEEGDatasetSuite(
@@ -586,15 +733,19 @@ def _load_suite_cache(cache_dir: Path) -> IEEGDatasetSuite:
         subject_id=str(manifest["subject_id"]),
         n_raw_channels=int(manifest["n_raw_channels"]),
         n_causal_channels=int(manifest["n_causal_channels"]),
-        ubm_channel_positions=np.asarray(geo["ubm_pos"], dtype=np.float32),
-        student_coords_n4=np.asarray(geo["stu_coords"], dtype=np.float32),
-        channel_valid_mask=np.asarray(geo["ch_valid"], dtype=np.bool_),
+        ubm_channel_positions=ubm_pos,
+        student_coords_n4=stu_coords,
+        channel_valid_mask=ch_valid,
         train_trials=tuple(buckets["train"]),
         val_trials=tuple(buckets["val"]),
         test_trials=tuple(buckets["test"]),
         drift_calib_trials=tuple(buckets["drift_calib"]),
         drift_eval_trials=tuple(buckets["drift_eval"]),
         lexicon_words=tuple(str(w) for w in manifest.get("lexicon_words", [])),
+        coordinate_space=str(manifest.get("coordinate_space", "unspecified_3d_mm")),
+        bipolar_topology=str(manifest.get("bipolar_topology", "seeg_1d_shaft_adjacent")),
+        ubm_rob_median=ubm_rob_median,
+        ubm_rob_iqr=ubm_rob_iqr,
     )
 
 
@@ -627,6 +778,13 @@ def build_or_load_angrick2025_suites(
         max_runs_per_task=4 if smoke else None,
     )
     grid_ch_names, ubm_pos, stu_n4 = _build_angrick_128ch_anatomical_coords()
+    angrick_bip_pairs = build_ecog_2d_grid_bipolar_pairs(
+        8,
+        8,
+        n_grids=2,
+        grid_prefixes=("GA", "GB"),
+        extra_orthogonal_pair_per_grid=False,
+    )
     vocos_space = VocosMelSpace(paths=paths, device="cpu", scaler=mel_scaler)
 
     def _build_task_suite(task_mode: str, trial_sec: float) -> IEEGDatasetSuite:
@@ -671,6 +829,7 @@ def build_or_load_angrick2025_suites(
             dsp_ext = CausalIEEGExtractor(
                 grid_ch_names,
                 cfg=CausalIEEGConfig(srate_hz=sfreq, target_fps_hz=50.0, line_freq_hz=60.0),
+                bipolar_pairs=angrick_bip_pairs,
             )
             causal_50_full = _process_ieeg_streaming_chunks(dsp_ext, sig_ct.T)
 
@@ -866,6 +1025,10 @@ def build_or_load_angrick2025_suites(
             drift_calib_trials=tuple(buckets["drift_calib"]),
             drift_eval_trials=tuple(buckets["drift_eval"]),
             lexicon_words=tuple(sorted(vocab_set)),
+            coordinate_space="planar_2x8x8_cortical_template_mm",
+            bipolar_topology="ecog_2d_grid_4mm_adjacent",
+            ubm_rob_median=rob_scaler.median,
+            ubm_rob_iqr=rob_scaler.iqr,
         )
 
     s_50w = _build_task_suite("50words", trial_sec=3.0)
@@ -913,6 +1076,13 @@ def build_or_load_angrick2025_syllables_suite(
         max_runs_per_task=4 if smoke else None,
     )
     grid_ch_names, ubm_pos, stu_n4 = _build_angrick_128ch_anatomical_coords()
+    angrick_bip_pairs = build_ecog_2d_grid_bipolar_pairs(
+        8,
+        8,
+        n_grids=2,
+        grid_prefixes=("GA", "GB"),
+        extra_orthogonal_pair_per_grid=False,
+    )
     vocos_space: VocosMelSpace | None = None
 
     trial_sec = 2.0
@@ -952,6 +1122,7 @@ def build_or_load_angrick2025_syllables_suite(
         dsp_ext = CausalIEEGExtractor(
             grid_ch_names,
             cfg=CausalIEEGConfig(srate_hz=sfreq, target_fps_hz=50.0, line_freq_hz=60.0),
+            bipolar_pairs=angrick_bip_pairs,
         )
         causal_50_full = _process_ieeg_streaming_chunks(dsp_ext, sig_ct.T)
 
@@ -1124,6 +1295,10 @@ def build_or_load_angrick2025_syllables_suite(
         val_trials=tuple(buckets["val"]),
         test_trials=tuple(buckets["test"]),
         lexicon_words=tuple(sorted(vocab_set)),
+        coordinate_space="planar_2x8x8_cortical_template_mm",
+        bipolar_topology="ecog_2d_grid_4mm_adjacent",
+        ubm_rob_median=rob_scaler.median,
+        ubm_rob_iqr=rob_scaler.iqr,
     )
     _save_suite_cache(cache_syl, suite)
     return suite
@@ -1165,7 +1340,7 @@ def build_or_load_dutch10_v5_suites(
 
     dutch_root = paths.resolve_dutch_10sub_raw_dir()
     vocos_space = VocosMelSpace(paths=paths, device="cpu", scaler=mel_scaler)
-    judge_cpu = mel_judge.cpu().eval() if mel_judge is not None else None
+    _ = mel_judge  # Kept in signature for backward compatibility; Dutch uses deterministic G2P.
 
     suites: dict[str, IEEGDatasetSuite] = {}
     win_sec = 2.0
@@ -1270,15 +1445,6 @@ def build_or_load_dutch10_v5_suites(
             len(f0_full),
             ubm_500_full.shape[1] // 10,
         )
-        with torch.no_grad():
-            if judge_cpu is not None:
-                j_logits_tp, _ = judge_cpu(torch.from_numpy(mel_50_full[:tot_50]).unsqueeze(0))
-                raw_phn_1d = (1 + torch.argmax(j_logits_tp[0, :, 1:], dim=-1)).numpy()
-                phn_50_full = np.where(
-                    vad_full[:tot_50] >= 0.35, raw_phn_1d, B2T_SIL_ID
-                ).astype(np.int64)
-            else:
-                phn_50_full = np.where(vad_full[:tot_50] >= 0.5, 1, B2T_SIL_ID).astype(np.int64)
 
         # Strict chronological 70% / 2.0s dead-zone (100 frames) / 15% / 2.0s dead-zone / 15%
         dead_50 = 100
@@ -1321,24 +1487,27 @@ def build_or_load_dutch10_v5_suites(
                 ],
                 axis=-1,
             ).astype(np.float32)
-            f_phn = phn_50_full[s_50 : s_50 + t_50].copy()
-            # Deduplicate non-blank/non-SIL runs for CTC target
-            ctc_seq: list[int] = []
-            prev_p = -1
-            for p_id in f_phn:
-                pi = int(p_id)
-                if 0 < pi < B2T_SIL_ID and pi != prev_p:
-                    ctc_seq.append(pi)
-                prev_p = pi
-            if not ctc_seq:
-                ctc_seq = [1]
+            phn_ctc = dutch_word_to_b2t_phonemes(w_txt)[:20]
+            vad_w = vad_full[s_50 : s_50 + t_50]
+            active_idx = np.flatnonzero(vad_w >= 0.35)
+            if active_idx.size > 0:
+                sp_s = int(active_idx[0])
+                sp_e = int(active_idx[-1]) + 1
+                if (sp_e - sp_s) < len(phn_ctc):
+                    sp_e = min(t_50, sp_s + len(phn_ctc))
+                    if (sp_e - sp_s) < len(phn_ctc):
+                        sp_s = max(0, sp_e - len(phn_ctc))
+            else:
+                sp_s = int(round(0.20 * t_50))
+                sp_e = min(t_50, max(sp_s + len(phn_ctc), int(round(0.80 * t_50))))
+            f_phn = _build_frame_phonemes_from_span(phn_ctc, t_50, sp_s, sp_e)
 
             raw_trials.append(
                 {
                     "trial_id": f"{sid}_w{idx_w:03d}",
                     "split": sp,
                     "text": w_txt.lower(),
-                    "phn_ctc": np.asarray(ctc_seq[:20], dtype=np.int64),
+                    "phn_ctc": phn_ctc,
                     "frame_phn": f_phn,
                     "ubm_500": ubm_500_full[:, s_500 : s_500 + t_500].copy(),
                     "causal_50": causal_50_full[s_50 : s_50 + t_50].copy(),
@@ -1386,6 +1555,10 @@ def build_or_load_dutch10_v5_suites(
             val_trials=tuple(buckets["val"]),
             test_trials=tuple(buckets["test"]),
             lexicon_words=tuple(sorted(vocab)),
+            coordinate_space="subject_native_acpc_mm",
+            bipolar_topology="seeg_1d_shaft_adjacent",
+            ubm_rob_median=rob_sc.median,
+            ubm_rob_iqr=rob_sc.iqr,
         )
         _save_suite_cache(s_cache, suite)
         suites[sid] = suite
@@ -1432,14 +1605,19 @@ def _bouchard_syllable_to_arpabet(label: str) -> tuple[str, ...] | None:
 
 def _synthesize_fallback_ecog_grid_mm(n_ecog: int) -> Float32Array:
     """Fallback 4 mm left-vSMC grid coordinates (mm) if NWB electrode table lacks 3D coordinates."""
-    side = max(1, int(math.ceil(math.sqrt(float(n_ecog)))))
-    half = 0.5 * float(side - 1)
+    if n_ecog == 128:
+        n_rows, n_cols = 8, 16
+    else:
+        side = max(1, int(math.ceil(math.sqrt(float(n_ecog)))))
+        n_rows, n_cols = side, side
+    half_r = 0.5 * float(n_rows - 1)
+    half_c = 0.5 * float(n_cols - 1)
     xyz_mm = np.zeros((n_ecog, 3), dtype=np.float32)
     for idx in range(n_ecog):
-        r, col = idx // side, idx % side
+        r, col = idx // n_cols, idx % n_cols
         xyz_mm[idx, 0] = -52.0
-        xyz_mm[idx, 1] = -12.0 + (float(r) - half) * 4.0
-        xyz_mm[idx, 2] = 36.0 + (float(col) - half) * 4.0
+        xyz_mm[idx, 1] = -12.0 + (float(r) - half_r) * 4.0
+        xyz_mm[idx, 2] = 36.0 + (float(col) - half_c) * 4.0
     return xyz_mm
 
 
@@ -1501,6 +1679,8 @@ def build_or_load_bouchard2013_suites(
         stu_n4_bouch = np.zeros((0, 4), dtype=np.float32)
         ch_valid = np.ones((0,), dtype=np.bool_)
         geometry_initialized = False
+        used_nwb_coords = False
+        bouchard_bipolar_topology = "ecog_2d_grid_4mm_adjacent"
 
         for blk_idx, (rel_path, dl_url) in enumerate(subj_assets):
             split = (
@@ -1529,7 +1709,27 @@ def build_or_load_bouchard2013_suites(
                         )
                     n_ecog = n_avail
                     grid_names = tuple(f"G{i + 1}" for i in range(n_ecog))
-                    bip_pairs = build_seeg_bipolar_pairs(grid_names)
+                    if n_ecog == 256:
+                        bip_pairs = build_ecog_2d_grid_bipolar_pairs(
+                            16,
+                            16,
+                            n_grids=1,
+                            grid_prefixes=("G",),
+                            extra_orthogonal_pair_per_grid=False,
+                        )
+                        bouchard_bipolar_topology = "ecog_2d_grid_4mm_adjacent"
+                    elif n_ecog == 128:
+                        bip_pairs = build_ecog_2d_grid_bipolar_pairs(
+                            8,
+                            16,
+                            n_grids=1,
+                            grid_prefixes=("G",),
+                            extra_orthogonal_pair_per_grid=False,
+                        )
+                        bouchard_bipolar_topology = "ecog_2d_grid_4mm_adjacent"
+                    else:
+                        bip_pairs = build_seeg_bipolar_pairs(grid_names)
+                        bouchard_bipolar_topology = "seeg_1d_shaft_adjacent"
                     ubm_pos_subj = np.zeros((n_ecog, 3), dtype=np.float32)
                     stu_n4_bouch = np.zeros((len(bip_pairs) * 3, 4), dtype=np.float32)
                     ch_valid = np.ones((n_ecog,), dtype=np.bool_)
@@ -1592,8 +1792,12 @@ def build_or_load_bouchard2013_suites(
                     xyz_clean = np.where(finite_xyz[:, None], xyz, 0.0).astype(np.float32)
                     if float(np.ptp(xyz_clean)) < 1.0e-4:
                         xyz_clean = _synthesize_fallback_ecog_grid_mm(n_ecog)
+                        used_nwb_coords = False
+                    else:
+                        used_nwb_coords = True
                 else:
                     xyz_clean = _synthesize_fallback_ecog_grid_mm(n_ecog)
+                    used_nwb_coords = False
                 ubm_pos_subj = (xyz_clean * UBM_POSITION_FACTOR_MM_TO_SCALED_M).astype(np.float32)
                 stu_n4_bouch = _build_bipolar_coords_from_xyz_mm(xyz_clean, bip_pairs)
                 geometry_initialized = True
@@ -1602,6 +1806,7 @@ def build_or_load_bouchard2013_suites(
             dsp_ext = CausalIEEGExtractor(
                 grid_names,
                 cfg=CausalIEEGConfig(srate_hz=sfreq, target_fps_hz=50.0, line_freq_hz=60.0),
+                bipolar_pairs=bip_pairs,
             )
             causal_50_blk = _process_ieeg_streaming_chunks(dsp_ext, raw_data_tc)
             del raw_data_tc
@@ -1706,6 +1911,14 @@ def build_or_load_bouchard2013_suites(
             val_trials=tuple(buckets["val"]),
             test_trials=tuple(buckets["test"]),
             lexicon_words=tuple(sorted(vocab)),
+            coordinate_space=(
+                "nwb_cortical_surface_mm"
+                if used_nwb_coords
+                else "planar_16x16_cortical_template_mm"
+            ),
+            bipolar_topology=bouchard_bipolar_topology,
+            ubm_rob_median=rob_sc.median,
+            ubm_rob_iqr=rob_sc.iqr,
         )
         _save_suite_cache(s_cache, suite)
         suites[sid] = suite
@@ -1769,69 +1982,126 @@ def _select_spatial_pitch_raw_indices(
     return fallback
 
 
-def _select_spatial_pitch_causal_feature_indices(
-    n_raw: int,
-    n_causal: int,
+def _reextract_suite_causal_50hz_from_500hz(
+    suite: IEEGDatasetSuite,
     raw_keep_idx: Int64Array,
-    ubm_pos: Float32Array,
-    stu_coords_n4: Float32Array,
-) -> Int64Array:
-    """Map subsampled raw contacts to exact `[HG_low, HG_high, LMP]` causal feature indices."""
-    if n_causal % 3 == 0 and n_causal >= 3:
-        n_bip = n_causal // 3
-        is_block_major = bool(
-            np.allclose(stu_coords_n4[:n_bip, 3], 0.0, atol=1.0e-3)
-            and np.allclose(stu_coords_n4[n_bip : 2 * n_bip, 3], 1.0, atol=1.0e-3)
-            and np.allclose(stu_coords_n4[2 * n_bip :, 3], 2.0, atol=1.0e-3)
+    bip_pairs: list[tuple[int, int, str]],
+    ch_names_sub: tuple[str, ...],
+    ch_valid_sub: npt.NDArray[np.bool_],
+    rob_med_sub: Float32Array | None,
+    rob_iqr_sub: Float32Array | None,
+) -> tuple[
+    tuple[IEEGSpeechTrial, ...],
+    tuple[IEEGSpeechTrial, ...],
+    tuple[IEEGSpeechTrial, ...],
+    tuple[IEEGSpeechTrial, ...],
+    tuple[IEEGSpeechTrial, ...],
+]:
+    """Re-extract causal `50 Hz` `[HG1, HG2, LMP]` features strictly from `500 Hz` monopolar data.
+
+    Resets IIR filter state per trial (`0.0` cross-trial leak) and fits `TrainSplitScaler`
+    strictly on `suite.train_trials` ONLY (`0.0` val/test/drift leakage).
+    """
+    line_freq = 50.0 if suite.dataset == "Dutch-iBIDS" else 60.0
+    dsp_ext = CausalIEEGExtractor(
+        ch_names_sub,
+        cfg=CausalIEEGConfig(
+            srate_hz=float(UBM_IEEG_FS_HZ),
+            target_fps_hz=50.0,
+            line_freq_hz=line_freq,
+        ),
+        bipolar_pairs=bip_pairs,
+    )
+    has_rob = (
+        rob_med_sub is not None
+        and rob_iqr_sub is not None
+        and rob_med_sub.shape[0] == len(raw_keep_idx)
+        and rob_iqr_sub.shape[0] == len(raw_keep_idx)
+    )
+    med_col = rob_med_sub[:, None] if has_rob and rob_med_sub is not None else None
+    iqr_col = rob_iqr_sub[:, None] if has_rob and rob_iqr_sub is not None else None
+    has_invalid = not bool(np.all(ch_valid_sub))
+    is_full_slice = bool(
+        len(raw_keep_idx) == suite.n_raw_channels
+        and np.array_equal(raw_keep_idx, np.arange(suite.n_raw_channels, dtype=np.int64))
+    )
+
+    def _extract_unscaled(tr: IEEGSpeechTrial) -> Float32Array:
+        mono_ct = np.asarray(tr.ieeg_500hz_f16[raw_keep_idx, :], dtype=np.float32)
+        mono_ct = np.nan_to_num(mono_ct, nan=0.0, posinf=0.0, neginf=0.0)
+        if med_col is not None and iqr_col is not None:
+            mono_ct = mono_ct * iqr_col + med_col
+        if has_invalid:
+            mono_ct[~ch_valid_sub, :] = 0.0
+
+        dsp_ext.reset()
+        raw_tc = np.ascontiguousarray(mono_ct.T, dtype=np.float32)
+        feats_50 = dsp_ext.process_chunk(raw_tc)
+
+        orig_t50 = int(tr.causal_50hz_f16.shape[0])
+        if feats_50.shape[0] > orig_t50:
+            feats_50 = feats_50[:orig_t50]
+        elif feats_50.shape[0] < orig_t50:
+            if feats_50.shape[0] == 0:
+                feats_50 = np.zeros((orig_t50, dsp_ext.output_dim), dtype=np.float32)
+            else:
+                pad_n = orig_t50 - feats_50.shape[0]
+                pad = np.repeat(feats_50[-1:, :], pad_n, axis=0)
+                feats_50 = np.concatenate([feats_50, pad], axis=0)
+
+        return np.nan_to_num(feats_50, nan=0.0, posinf=0.0, neginf=0.0).astype(
+            np.float32, copy=False
         )
 
-        if n_raw == 256 and n_bip == 255:
-            # Bouchard single shaft G1..G256 -> 255 adjacent bipolar pairs (0..254)
-            bip_keep = np.unique(np.minimum(raw_keep_idx, 254))
-        elif n_raw == 128 and n_bip == 126:
-            # Angrick two 8x8 shafts GA1..GA64 (0..62) & GB1..GB64 (63..125)
-            mapped = [
-                min(int(c), 62) if int(c) < 64 else (63 + min(int(c) - 64, 62))
-                for c in raw_keep_idx
-            ]
-            bip_keep = np.unique(np.asarray(mapped, dtype=np.int64))
-        elif n_bip == n_raw:
-            bip_keep = np.unique(raw_keep_idx)
-        elif n_bip == n_raw - 1:
-            bip_keep = np.unique(np.minimum(raw_keep_idx, n_bip - 1))
-        else:
-            # General 3D coordinate nearest-bipolar matching without duplicate assignment
-            bip_xyz = (
-                stu_coords_n4[:n_bip, :3]
-                if is_block_major
-                else stu_coords_n4[0 : 3 * n_bip : 3, :3]
-            )
-            raw_mm = ubm_pos[raw_keep_idx] / float(UBM_POSITION_FACTOR_MM_TO_SCALED_M)
-            raw_xyz_n = np.clip(raw_mm / 75.0, -1.25, 1.25).astype(np.float32)
-            chosen: list[int] = []
-            used: set[int] = set()
-            for pt in raw_xyz_n:
-                dists = np.sum((bip_xyz - pt[None, :]) ** 2, axis=1)
-                for cand in np.argsort(dists, kind="mergesort"):
-                    ci = int(cand)
-                    if ci not in used:
-                        used.add(ci)
-                        chosen.append(ci)
-                        break
-            if not chosen:
-                chosen = [0]
-            bip_keep = np.asarray(sorted(chosen), dtype=np.int64)
+    # Fit `TrainSplitScaler` STRICTLY on `train_trials` ONLY (`0.0` val/test leakage!)
+    train_unscaled = [_extract_unscaled(tr) for tr in suite.train_trials]
+    non_empty_train = [f for f in train_unscaled if f.shape[0] > 0]
+    if non_empty_train:
+        stu_scaler = TrainSplitScaler.fit(np.concatenate(non_empty_train, axis=0))
+    else:
+        stu_scaler = TrainSplitScaler(
+            mean=np.zeros((dsp_ext.output_dim,), dtype=np.float32),
+            std=np.ones((dsp_ext.output_dim,), dtype=np.float32),
+        )
 
-        if is_block_major:
-            return np.concatenate([bip_keep, n_bip + bip_keep, 2 * n_bip + bip_keep]).astype(
-                np.int64
-            )
-        return np.sort(
-            np.concatenate([3 * bip_keep, 3 * bip_keep + 1, 3 * bip_keep + 2])
-        ).astype(np.int64)
+    def _rebuild_trial(tr: IEEGSpeechTrial, raw_feats: Float32Array) -> IEEGSpeechTrial:
+        ieeg_500_out = (
+            tr.ieeg_500hz_f16
+            if is_full_slice
+            else np.ascontiguousarray(tr.ieeg_500hz_f16[raw_keep_idx, :], dtype=np.float16)
+        )
+        causal_50_out = np.ascontiguousarray(
+            stu_scaler.transform(raw_feats), dtype=np.float16
+        )
+        return IEEGSpeechTrial(
+            trial_id=tr.trial_id,
+            dataset=tr.dataset,
+            subject_id=tr.subject_id,
+            session_id=tr.session_id,
+            split=tr.split,
+            text=tr.text,
+            phoneme_ids_ctc=tr.phoneme_ids_ctc,
+            frame_phn_50hz=tr.frame_phn_50hz,
+            ieeg_500hz_f16=ieeg_500_out,
+            causal_50hz_f16=causal_50_out,
+            prosody_50hz=tr.prosody_50hz,
+            mel_norm_50hz_f16=tr.mel_norm_50hz_f16,
+            cv_transition_frame_50hz=tr.cv_transition_frame_50hz,
+        )
 
-    n_target = max(1, min(n_causal, len(raw_keep_idx)))
-    return np.unique(np.linspace(0, n_causal - 1, num=n_target, dtype=np.int64))
+    train_out = tuple(
+        _rebuild_trial(tr, feats)
+        for tr, feats in zip(suite.train_trials, train_unscaled, strict=True)
+    )
+    val_out = tuple(_rebuild_trial(tr, _extract_unscaled(tr)) for tr in suite.val_trials)
+    test_out = tuple(_rebuild_trial(tr, _extract_unscaled(tr)) for tr in suite.test_trials)
+    drift_calib_out = tuple(
+        _rebuild_trial(tr, _extract_unscaled(tr)) for tr in suite.drift_calib_trials
+    )
+    drift_eval_out = tuple(
+        _rebuild_trial(tr, _extract_unscaled(tr)) for tr in suite.drift_eval_trials
+    )
+    return train_out, val_out, test_out, drift_calib_out, drift_eval_out
 
 
 def subsample_ieeg_suite_spatial_pitch(
@@ -1840,9 +2110,10 @@ def subsample_ieeg_suite_spatial_pitch(
 ) -> IEEGDatasetSuite:
     """Subsample an `IEEGDatasetSuite` onto `4 mm / 8 mm / 12 mm` (`grid_stride in {1, 2, 3}`).
 
-    Slices pre-standardized `train / val / test` trials deterministically without refitting any
-    statistics on `val` or `test` (`0.0` cross-split leakage) and preserves exact alignment
-    between `student_coords_n4` (`(C_sub, 4)`) and `causal_50hz_f16` (`(T_50, C_sub)`).
+    Re-extracts TRUE physical `8 mm / 12 mm` 2D bipolar `50 Hz` causal features (`HG1 70–105 Hz`,
+    `HG2 105–150 Hz`, `LMP 0.5–22 Hz`) directly from the subsampled `500 Hz` monopolar contacts
+    with per-trial filter reset and strictly `train`-only `TrainSplitScaler` fitting (`0.0`
+    cross-split and `0.0` dropped-contact leakage).
     """
     if grid_stride not in (1, 2, 3):
         raise ValueError(f"grid_stride must be in (1, 2, 3), got {grid_stride}.")
@@ -1852,60 +2123,214 @@ def subsample_ieeg_suite_spatial_pitch(
     raw_keep_idx = _select_spatial_pitch_raw_indices(
         suite.n_raw_channels, suite.ubm_channel_positions, grid_stride
     )
-    feat_keep_idx = _select_spatial_pitch_causal_feature_indices(
-        suite.n_raw_channels,
-        suite.n_causal_channels,
-        raw_keep_idx,
-        suite.ubm_channel_positions,
-        suite.student_coords_n4,
-    )
+    n_sub = int(len(raw_keep_idx))
+
+    if suite.n_raw_channels == 256 and n_sub in (64, 36):
+        side = 8 if grid_stride == 2 else 6
+        sub_bip_pairs = build_ecog_2d_grid_bipolar_pairs(
+            side,
+            side,
+            n_grids=1,
+            grid_prefixes=("G",),
+            extra_orthogonal_pair_per_grid=True,
+        )
+        ch_names_sub = tuple(f"G{i + 1}" for i in range(n_sub))
+        bipolar_topology = f"ecog_2d_grid_{4 * grid_stride}mm_physical_reextracted"
+    elif suite.n_raw_channels == 128 and n_sub in (32, 18):
+        side = 4 if grid_stride == 2 else 3
+        sub_bip_pairs = build_ecog_2d_grid_bipolar_pairs(
+            side,
+            side,
+            n_grids=2,
+            grid_prefixes=("GA", "GB"),
+            extra_orthogonal_pair_per_grid=True,
+        )
+        half_n = n_sub // 2
+        ch_names_sub = tuple(
+            [*(f"GA{i + 1}" for i in range(half_n)), *(f"GB{i + 1}" for i in range(half_n))]
+        )
+        bipolar_topology = f"ecog_2d_grid_{4 * grid_stride}mm_physical_reextracted"
+    elif suite.n_raw_channels == 64 and n_sub in (16, 9):
+        side = 4 if grid_stride == 2 else 3
+        sub_bip_pairs = build_ecog_2d_grid_bipolar_pairs(
+            side,
+            side,
+            n_grids=1,
+            grid_prefixes=("G",),
+            extra_orthogonal_pair_per_grid=True,
+        )
+        ch_names_sub = tuple(f"G{i + 1}" for i in range(n_sub))
+        bipolar_topology = f"ecog_2d_grid_{4 * grid_stride}mm_physical_reextracted"
+    else:
+        ch_names_sub = tuple(f"S{i + 1}" for i in range(n_sub))
+        sub_bip_pairs = build_seeg_bipolar_pairs(ch_names_sub)
+        bipolar_topology = "seeg_subsampled_physical_reextracted"
 
     ubm_pos_sub = np.ascontiguousarray(suite.ubm_channel_positions[raw_keep_idx], dtype=np.float32)
     ch_valid_sub = np.ascontiguousarray(suite.channel_valid_mask[raw_keep_idx], dtype=np.bool_)
+    raw_mm_sub = (ubm_pos_sub / float(UBM_POSITION_FACTOR_MM_TO_SCALED_M)).astype(np.float32)
     stu_coords_sub = np.ascontiguousarray(
-        suite.student_coords_n4[feat_keep_idx], dtype=np.float32
+        _build_bipolar_coords_from_xyz_mm(raw_mm_sub, sub_bip_pairs), dtype=np.float32
     )
 
-    def _slice_trials(trials: tuple[IEEGSpeechTrial, ...]) -> tuple[IEEGSpeechTrial, ...]:
-        out: list[IEEGSpeechTrial] = []
-        for tr in trials:
-            out.append(
-                IEEGSpeechTrial(
-                    trial_id=tr.trial_id,
-                    dataset=tr.dataset,
-                    subject_id=tr.subject_id,
-                    session_id=tr.session_id,
-                    split=tr.split,
-                    text=tr.text,
-                    phoneme_ids_ctc=tr.phoneme_ids_ctc,
-                    frame_phn_50hz=tr.frame_phn_50hz,
-                    ieeg_500hz_f16=np.ascontiguousarray(
-                        tr.ieeg_500hz_f16[raw_keep_idx, :], dtype=np.float16
-                    ),
-                    causal_50hz_f16=np.ascontiguousarray(
-                        tr.causal_50hz_f16[:, feat_keep_idx], dtype=np.float16
-                    ),
-                    prosody_50hz=tr.prosody_50hz,
-                    mel_norm_50hz_f16=tr.mel_norm_50hz_f16,
-                    cv_transition_frame_50hz=tr.cv_transition_frame_50hz,
-                )
-            )
-        return tuple(out)
+    rob_med_sub = (
+        np.ascontiguousarray(suite.ubm_rob_median[raw_keep_idx], dtype=np.float32)
+        if (
+            suite.ubm_rob_median is not None
+            and suite.ubm_rob_median.shape[0] == suite.n_raw_channels
+        )
+        else None
+    )
+    rob_iqr_sub = (
+        np.ascontiguousarray(suite.ubm_rob_iqr[raw_keep_idx], dtype=np.float32)
+        if (
+            suite.ubm_rob_iqr is not None
+            and suite.ubm_rob_iqr.shape[0] == suite.n_raw_channels
+        )
+        else None
+    )
+
+    train_out, val_out, test_out, drift_calib_out, drift_eval_out = (
+        _reextract_suite_causal_50hz_from_500hz(
+            suite=suite,
+            raw_keep_idx=raw_keep_idx,
+            bip_pairs=sub_bip_pairs,
+            ch_names_sub=ch_names_sub,
+            ch_valid_sub=ch_valid_sub,
+            rob_med_sub=rob_med_sub,
+            rob_iqr_sub=rob_iqr_sub,
+        )
+    )
 
     pitch_mm = 4 * grid_stride
     return IEEGDatasetSuite(
         suite_name=f"{suite.suite_name}_pitch{pitch_mm}mm",
         dataset=suite.dataset,
         subject_id=suite.subject_id,
-        n_raw_channels=int(len(raw_keep_idx)),
-        n_causal_channels=int(len(feat_keep_idx)),
+        n_raw_channels=n_sub,
+        n_causal_channels=int(stu_coords_sub.shape[0]),
         ubm_channel_positions=ubm_pos_sub,
         student_coords_n4=stu_coords_sub,
         channel_valid_mask=ch_valid_sub,
-        train_trials=_slice_trials(suite.train_trials),
-        val_trials=_slice_trials(suite.val_trials),
-        test_trials=_slice_trials(suite.test_trials),
-        drift_calib_trials=_slice_trials(suite.drift_calib_trials),
-        drift_eval_trials=_slice_trials(suite.drift_eval_trials),
+        train_trials=train_out,
+        val_trials=val_out,
+        test_trials=test_out,
+        drift_calib_trials=drift_calib_out,
+        drift_eval_trials=drift_eval_out,
         lexicon_words=suite.lexicon_words,
+        coordinate_space=suite.coordinate_space,
+        bipolar_topology=bipolar_topology,
+        ubm_rob_median=rob_med_sub,
+        ubm_rob_iqr=rob_iqr_sub,
+    )
+
+
+def upgrade_suite_to_physical_2d_bipolar(suite: IEEGDatasetSuite) -> IEEGDatasetSuite:
+    """Upgrade a legacy cached Angrick/Bouchard ECoG suite to zero-row-wrap 4 mm 2D bipolar.
+
+    If `suite` is an older cached `Angrick` (`n_raw == 128`) or `Bouchard` (`n_raw in (128, 256)`)
+    suite whose `bipolar_topology` is not already `ecog_2d_grid_4mm_adjacent*`, re-derives clean
+    zero-row-wrap 4 mm 2D physical bipolar `causal_50hz_f16` and `student_coords_n4` directly from
+    `ieeg_500hz_f16` (fitting `TrainSplitScaler` strictly on `train_trials` ONLY) and populates
+    honest `coordinate_space` and `bipolar_topology="ecog_2d_grid_4mm_adjacent_upgraded_500hz"`.
+    """
+    if suite.bipolar_topology in (
+        "ecog_2d_grid_4mm_adjacent",
+        "ecog_2d_grid_4mm_adjacent_upgraded_500hz",
+    ):
+        return suite
+
+    ds_low = suite.dataset.lower()
+    sn_low = suite.suite_name.lower()
+    is_angrick = "angrick" in ds_low or sn_low.startswith("angrick")
+    is_bouchard = "bouchard" in ds_low or sn_low.startswith("bouchard")
+
+    raw_mm = (
+        suite.ubm_channel_positions / float(UBM_POSITION_FACTOR_MM_TO_SCALED_M)
+    ).astype(np.float32)
+
+    if is_angrick and suite.n_raw_channels == 128:
+        bip_pairs = build_ecog_2d_grid_bipolar_pairs(
+            8,
+            8,
+            n_grids=2,
+            grid_prefixes=("GA", "GB"),
+            extra_orthogonal_pair_per_grid=False,
+        )
+        ch_names = tuple([*(f"GA{i + 1}" for i in range(64)), *(f"GB{i + 1}" for i in range(64))])
+        honest_coord_space = "planar_2x8x8_cortical_template_mm"
+    elif is_bouchard and suite.n_raw_channels in (128, 256):
+        if suite.n_raw_channels == 256:
+            bip_pairs = build_ecog_2d_grid_bipolar_pairs(
+                16,
+                16,
+                n_grids=1,
+                grid_prefixes=("G",),
+                extra_orthogonal_pair_per_grid=False,
+            )
+        else:
+            bip_pairs = build_ecog_2d_grid_bipolar_pairs(
+                8,
+                16,
+                n_grids=1,
+                grid_prefixes=("G",),
+                extra_orthogonal_pair_per_grid=False,
+            )
+        ch_names = tuple(f"G{i + 1}" for i in range(suite.n_raw_channels))
+        if suite.coordinate_space != "unspecified_3d_mm":
+            honest_coord_space = suite.coordinate_space
+        else:
+            fallback_mm = _synthesize_fallback_ecog_grid_mm(suite.n_raw_channels)
+            is_fallback_planar = bool(
+                np.allclose(raw_mm, fallback_mm, atol=1.0e-3)
+                or not bool(np.all(np.isfinite(raw_mm)))
+                or float(np.ptp(raw_mm)) < 1.0e-4
+                or (
+                    float(np.ptp(raw_mm[:, 0])) < 1.0e-4
+                    and bool(np.allclose(raw_mm[:, 0], -52.0, atol=1.0e-3))
+                )
+            )
+            honest_coord_space = (
+                "planar_16x16_cortical_template_mm"
+                if is_fallback_planar
+                else "nwb_cortical_surface_mm"
+            )
+    else:
+        return suite
+
+    raw_keep_idx = np.arange(suite.n_raw_channels, dtype=np.int64)
+    new_stu_coords = np.ascontiguousarray(
+        _build_bipolar_coords_from_xyz_mm(raw_mm, bip_pairs), dtype=np.float32
+    )
+    train_out, val_out, test_out, drift_calib_out, drift_eval_out = (
+        _reextract_suite_causal_50hz_from_500hz(
+            suite=suite,
+            raw_keep_idx=raw_keep_idx,
+            bip_pairs=bip_pairs,
+            ch_names_sub=ch_names,
+            ch_valid_sub=suite.channel_valid_mask,
+            rob_med_sub=suite.ubm_rob_median,
+            rob_iqr_sub=suite.ubm_rob_iqr,
+        )
+    )
+
+    return IEEGDatasetSuite(
+        suite_name=suite.suite_name,
+        dataset=suite.dataset,
+        subject_id=suite.subject_id,
+        n_raw_channels=suite.n_raw_channels,
+        n_causal_channels=int(new_stu_coords.shape[0]),
+        ubm_channel_positions=suite.ubm_channel_positions,
+        student_coords_n4=new_stu_coords,
+        channel_valid_mask=suite.channel_valid_mask,
+        train_trials=train_out,
+        val_trials=val_out,
+        test_trials=test_out,
+        drift_calib_trials=drift_calib_out,
+        drift_eval_trials=drift_eval_out,
+        lexicon_words=suite.lexicon_words,
+        coordinate_space=honest_coord_space,
+        bipolar_topology="ecog_2d_grid_4mm_adjacent_upgraded_500hz",
+        ubm_rob_median=suite.ubm_rob_median,
+        ubm_rob_iqr=suite.ubm_rob_iqr,
     )
