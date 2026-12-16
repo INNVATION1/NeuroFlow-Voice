@@ -148,8 +148,19 @@ def _fuse_12_and_50_logits(
 def _ctc_greedy_decode(
     logits_t_41: Float32Array,
     logits_50_fallback: Float32Array | None = None,
+    blank_bias: float = 0.0,
 ) -> list[int]:
-    pred_ids = np.argmax(logits_t_41, axis=-1)
+    if logits_t_41.shape[0] > 0:
+        if blank_bias != 0.0:
+            adj_12 = np.asarray(logits_t_41, dtype=np.float32).copy()
+            adj_12[:, 0] += float(blank_bias)
+            if adj_12.shape[-1] > B2T_SIL_ID:
+                adj_12[:, B2T_SIL_ID] += float(blank_bias)
+            pred_ids = np.argmax(adj_12, axis=-1)
+        else:
+            pred_ids = np.argmax(logits_t_41, axis=-1)
+    else:
+        pred_ids = np.empty((0,), dtype=np.int64)
     decoded: list[int] = []
     prev = -1
     for p_raw in pred_ids:
@@ -158,7 +169,14 @@ def _ctc_greedy_decode(
             decoded.append(p)
         prev = p
     if not decoded and logits_50_fallback is not None and logits_50_fallback.shape[0] >= 2:
-        p50 = np.argmax(logits_50_fallback, axis=-1)
+        if blank_bias != 0.0:
+            adj_50 = np.asarray(logits_50_fallback, dtype=np.float32).copy()
+            adj_50[:, 0] += float(blank_bias)
+            if adj_50.shape[-1] > B2T_SIL_ID:
+                adj_50[:, B2T_SIL_ID] += float(blank_bias)
+            p50 = np.argmax(adj_50, axis=-1)
+        else:
+            p50 = np.argmax(logits_50_fallback, axis=-1)
         cur_id = -1
         cur_len = 0
         for x_raw in p50:

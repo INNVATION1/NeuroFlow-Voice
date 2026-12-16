@@ -30,11 +30,37 @@ from neuroflow.frontend import (
     CausalMultimodalFrontend,
     PerceiverCoordReadIn,
 )
-from neuroflow.sappi import B2T_NUM_PHONEMES, B2T_SIL_ID, STOP_B2T_IDS
+from neuroflow.sappi import B2T_NUM_PHONEMES, B2T_SIL_ID, PHONEME_STR_TO_B2T_ID, STOP_B2T_IDS
 from neuroflow.v4_b2v.onnx_export import _onnx_export_static
 from neuroflow.vocoder import MIMI_NEURAL_STRIDE
 
 Float32Array = npt.NDArray[np.float32]
+
+VOWEL_B2T_IDS: tuple[int, ...] = tuple(
+    sorted(
+        PHONEME_STR_TO_B2T_ID[p]
+        for p in (
+            "AA",
+            "AE",
+            "AH",
+            "AO",
+            "AW",
+            "AY",
+            "EH",
+            "ER",
+            "EY",
+            "IH",
+            "IY",
+            "OW",
+            "OY",
+            "UH",
+            "UW",
+        )
+    )
+)
+CONSONANT_B2T_IDS: tuple[int, ...] = tuple(
+    pid for pid in range(1, B2T_SIL_ID) if pid not in VOWEL_B2T_IDS
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,6 +105,8 @@ class DistillationLossWeights:
     mel_aux_weight: float = 0.0
     mel_flux_weight: float = 0.0
     mel_perceptual_weight: float = 0.0
+    shield_active_consonants: bool = False
+    teacher_prior_debias_tau: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -239,12 +267,15 @@ def _build_transition_mask_50hz(
     *,
     radius: int = 3,
     short_run_max_frames: int = 7,
+    shield_active_consonants: bool = False,
 ) -> torch.Tensor:
     """Mark `±radius` frames around valid phoneme boundaries plus `<= 7`-frame active runs.
 
     Used strictly on the `train` split in `kd_mode == "block_marginal"` so brief consonant
     bursts (`<= 140 ms`) and `C->V` transitions (`±60 ms`) are shielded from blurred `500 ms`
     frame-level teacher penalties while receiving boosted ground-truth `20 ms` frame CE.
+    When `shield_active_consonants=True`, also shields all active consonant frames (including
+    `> 7`-frame fricatives/affricates) from blurred `500 ms` teacher KL and feature cosine.
     """
     bsz, t_50 = valid_50.shape
     dev = valid_50.device
@@ -279,7 +310,16 @@ def _build_transition_mask_50hz(
         & (y_long < B2T_SIL_ID)
         & (frame_run_len <= max(1, int(short_run_max_frames)))
     )
-    return (trans | short_active) & valid_50
+    mask = trans | short_active
+    if shield_active_consonants:
+        cons_lut = torch.zeros((B2T_NUM_PHONEMES,), dtype=torch.bool, device=dev)
+        cons_idx = torch.tensor(CONSONANT_B2T_IDS, dtype=torch.long, device=dev)
+        cons_lut[cons_idx] = True
+        in_range = (y_long >= 0) & (y_long < B2T_NUM_PHONEMES)
+        y_clamped = torch.where(in_range, y_long, torch.zeros_like(y_long))
+        is_consonant = valid_50 & in_range & cons_lut[y_clamped]
+        mask = mask | is_consonant
+    return mask & valid_50
 
 
 def compute_causal_distillation_loss(
@@ -317,6 +357,7 @@ def compute_causal_distillation_loss(
             valid_50=valid_50,
             radius=max(0, int(weights.kd_transition_radius)),
             short_run_max_frames=7,
+            shield_active_consonants=weights.shield_active_consonants,
         )
         steady_mask = valid_50 & (~is_transition_50)
 
@@ -433,6 +474,15 @@ def compute_causal_distillation_loss(
             kl_num = torch.zeros((), dtype=torch.float32, device=dev)
             kl_den = torch.zeros((), dtype=torch.float32, device=dev)
             lme_beta = max(2.0, temp)
+            debias_tau = max(0.0, float(weights.teacher_prior_debias_tau))
+            teacher_logit_shift: torch.Tensor | None = None
+            if debias_tau > 0.0:
+                pi_t = (
+                    F.softmax(z_t_all / temp, dim=-1) * valid_f.unsqueeze(-1)
+                ).sum(dim=(0, 1)) / denom_50
+                teacher_logit_shift = (debias_tau * temp) * torch.log(
+                    torch.clamp(pi_t, min=1.0e-5)
+                ).view(1, 1, -1)
             for s0 in range(0, t_50, b_blk):
                 s1 = min(t_50, s0 + b_blk)
                 m_blk = valid_50[:, s0:s1]
@@ -444,9 +494,14 @@ def compute_causal_distillation_loss(
                 denom_nb = torch.clamp(n_valid_b, min=1.0).unsqueeze(-1)
                 m_3d = m_blk_f.unsqueeze(-1)
                 z_t_blk = z_t_all[:, s0:s1, :]
+                z_t_blk_eff = (
+                    z_t_blk - teacher_logit_shift
+                    if teacher_logit_shift is not None
+                    else z_t_blk
+                )
                 z_s_blk = z_s_all[:, s0:s1, :]
 
-                p_t_b = F.softmax(((z_t_blk * m_3d).sum(dim=1) / denom_nb) / temp, dim=-1)
+                p_t_b = F.softmax(((z_t_blk_eff * m_3d).sum(dim=1) / denom_nb) / temp, dim=-1)
                 log_p_s = F.log_softmax(z_s_blk / temp, dim=-1)
                 p_s_mean_b = (torch.exp(log_p_s) * m_3d).sum(dim=1) / denom_nb
 
@@ -509,7 +564,13 @@ def compute_causal_distillation_loss(
             for s0 in range(0, t_50, b_blk):
                 s1 = min(t_50, s0 + b_blk)
                 m_blk = valid_50[:, s0:s1]
-                m_blk_f = m_blk.to(torch.float32)
+                if weights.shield_active_consonants:
+                    st_blk = steady_mask[:, s0:s1]
+                    use_steady_b = st_blk.to(torch.float32).sum(dim=1) >= 4.0
+                    m_feat_blk = torch.where(use_steady_b.unsqueeze(1), st_blk, m_blk)
+                else:
+                    m_feat_blk = m_blk
+                m_blk_f = m_feat_blk.to(torch.float32)
                 n_valid_b = m_blk_f.sum(dim=1)
                 blk_ok = n_valid_b >= 4.0
                 if not bool(blk_ok.any().item()):
