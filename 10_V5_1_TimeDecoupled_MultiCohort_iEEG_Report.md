@@ -142,23 +142,26 @@ Stage M2B 在 **Google Colab `NVIDIA A100-SXM4-80GB`** 上对 `Angrick 50words`�
 
 ---
 
-## 五、阶段 M3：`FP32 -> INT8 Q8` 单核 CPU 量化验证与端侧部署边界
+## 五、阶段 M3：`FP32 -> INT8 Q8` 全测试集量化等价审计与端侧部署边界
 
-### 5.1 `v5.1.1` 全部 4 套胜出模型本地单核 CPU ONNX 导出、零泄露与延迟实测
+### 5.1 全部 4 套 `v5.1.1` 胜出模型全测试集（`1,685` 测试试次 + `1,652` 验证试次）双口径奇偶审计
 
-我们已将 Google Colab L4 Stage M1 产出的全部 4 套 `v5.1.1` `val` 胜出检查点（`*_winning_student.pt`）拉回本地，经 [`quantize_student_onnx_int8`](./src/neuroflow/ubm_ieeg/mel_forced_align.py)（WASM 安全 `MatMul/Gemm` 动态 `QInt8`，1D 卷积保持 FP32）导出并逐一完成 `+50.0` 未来冲击零泄露与 **Apple Silicon 单核 CPU（`intra_op_num_threads = 1`）** 实时微基准测试：
+我们已对 Stage M1 产出的全部 4 套 `v5.1.1` `val` 胜出检查点（`*_winning_student.pt`，全部运行于零跨行 `2D` 物理双极拓扑）完成 WASM 安全动态 `INT8 Q8` 导出（[`quantize_student_onnx_int8`](./src/neuroflow/ubm_ieeg/mel_forced_align.py)，仅量化 `MatMul/Gemm`、1D 卷积保持 `FP32`）、`+50.0` 未来冲击严格零泄露门禁、**严格仅在 `val` 切分独立标定 `blank_bias`（零测试集窥探）**，以及全部 `1,685` 条锁定测试试次的逐帧单核 CPU ONNX Runtime（`ort_threads = 1`）全量实测（完整审计记录见 `outputs/v51_ubm_sprint/m3_q8_parity_report.json` 及开源镜像 [`v51/reports/m3_q8_parity_report.json`](https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v5-Clinical-iEEG/blob/main/v51/reports/m3_q8_parity_report.json)）：
 
-| `v5.1.1` 胜出套件（拓扑 & 通道） | 体积 `FP32 -> INT8 Q8` (`压缩比`) | `+50.0` 未来冲击泄露 (`FP32 / Q8`) | Apple Silicon 1-Core `FP32 P50/P95` | **Apple Silicon 1-Core `Q8 P50/P95`** | 对比云端 x86 CPU（`v5.1.0` 基线 `Q8 P50`） |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **`angrick_50words`** (`A0`, `378` 2D 双极) | `52.56 -> 14.54 MB` (`3.61×`) | **`0.000000 / 0.000000`** | `0.881 / 1.112 ms` | **`0.649 / 0.734 ms`** (`< 4%` of `20 ms`) | `2.736 ms`（`v5.1.0` 全测 `ΔPER -0.08 pp, ΔWER +0.34 pp`） |
-| **`angrick_ngsls`** (`A1`, `378` 2D 双极) | `52.56 -> 14.54 MB` (`3.61×`) | **`0.000000 / 0.000000`** | `0.873 / 1.113 ms` | **`0.650 / 0.795 ms`** | `2.701 ms`（`v5.1.0` 全测 `ΔPER 0.00 pp, ΔWER 0.00 pp`） |
-| **`bouchard_EC2`** (`A1`, `765` 2D 双极) | `52.61 -> 14.59 MB` (`3.61×`) | **`0.000000 / 0.000000`** | `0.925 / 1.236 ms` | **`0.697 / 0.813 ms`** | `3.338 ms`（`v5.1.0` 全测 `ΔPER +0.13 pp, ΔWER 0.00 pp`） |
-| **`bouchard_GP31`** (`A1`, `765` 2D 双极) | `52.61 -> 14.59 MB` (`3.61×`) | **`0.000000 / 0.000000`** | `0.912 / 1.117 ms` | **`0.700 / 0.807 ms`** | `3.310 ms`（`v5.1.0` 暴露贪心 `+29.42 pp` / 词典 `ΔWER +0.22 pp`） |
+| `v5.1.1` 胜出套件（测试试次 / 音素） | 体积 `FP32 -> Q8` (`压缩比`) | `+50.0` 未来泄露 | `val` 标定 `blank_bias` (`FP32 / Q8`) | **全测试 `Raw PER`** (`FP32 -> Q8`, `Δ`) | **全测试 `CalPER`** (`FP32 -> Q8`, `Δ`) | 全测试 `WER` (`FP32 -> Q8`, `Δ`) | `50Hz` Logit RMS / 辅助指标变化 | 单核 CPU `Q8 P50` (`Xeon / Apple Silicon`) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`angrick_50words`** (`A0`, `300` 试次 / `1,092` 音素) | `50.13 -> 13.87 MiB` (`3.61×`) | **`0.000000`** | `-0.15 / -0.15` | `75.10% -> 73.54%` (`-1.56 pp`) | **`73.17% -> 73.29%` (`+0.12 pp`, PASS)** | `54.33% -> 53.67%` (**`-0.66 pp`**) | `0.04725` · 帧准 `22.70% -> 22.95%` | `4.60 ms` / **`0.649 ms`** |
+| **`angrick_ngsls`** (`A1`, `103` 试次 / `459` 音素) | `50.13 -> 13.87 MiB` (`3.61×`) | **`0.000000`** | `+0.50 / -0.30` | `91.68% -> 91.12%` (**`-0.56 pp`**) | **`92.28% -> 90.90%` (`-1.38 pp`, Q8 更优)** | **`99.03% -> 99.03%` (`+0.00 pp`, PASS)** | `0.03800` · 帧准 `6.28% -> 6.51%` | `4.59 ms` / **`0.650 ms`** |
+| **`bouchard_EC2`** (`A1`, `378` 试次 / `756` 音素) | `50.17 -> 13.91 MiB` (`3.61×`) | **`0.000000`** | `0.00 / 0.00` | **`73.28% -> 73.41%` (`+0.13 pp`, PASS)** | **`73.28% -> 73.41%` (`+0.13 pp`, PASS)** | **`100.00% -> 100.00%` (`+0.00 pp`, PASS)** | `0.03301` · Blind CV `113.1 -> 112.5 ms` | `5.19 ms` / **`0.697 ms`** |
+| **`bouchard_GP31`** (`A1`, `904` 试次 / `1,808` 音素) | `50.17 -> 13.91 MiB` (`3.61×`) | **`0.000000`** | `0.00 / 0.00` | `116.32% -> 135.67%` (`+19.35 pp`, **PTQ 失稳**) | `116.32% -> 135.67%` (`+19.35 pp`, **PTQ 失稳**) | **`98.12% -> 98.12%` (`+0.00 pp`, PASS)** | `0.02412`（最小）· 帧准 `24.42% -> 24.52%` · Blind CV `134.0 -> 126.5 ms` | `5.71 ms` / **`0.700 ms`** |
+
+* **关键工程发现 1 — `val` 标定 `blank_bias` 显著收敛量化阈值漂移**：在 **`angrick_50words`** 上，未校准贪心 `Raw PER` 因动态 `Q8` 空白门限轻微偏移产生 `-1.56 pp` 差异，但施加零泄露 `val` 标定的相同 `blank_bias = -0.15` 后，`FP32` 与 `Q8` 立刻收敛至 **`|ΔCalPER| = 0.12 pp <= 0.50 pp`**（压缩量化漂移 **`13×`**），同时 `Q8` 在 `50words` 与 `NGSLS` 上的 `Raw PER` 与 `WER` 均等于或优于 `FP32`。在 **`bouchard_EC2`** 上，`FP32` 与 `Q8` 在 `756` 个测试音素中仅相差 **1 个音素**（`+0.13 pp <= 0.50 pp`，`ΔWER = 0.00 pp`）。
+* **关键工程发现 2 — `bouchard_GP31` 跨区段分布漂移下的 PTQ 空白插入敏感边界（诚实负向诊断）**：尽管 `GP31` 的 `50 Hz` Logit 量化均方根误差在全部 4 套模型中**最小（`RMS = 0.02412`）**，且帧级音素准确率（`24.42% -> 24.52%`）、无神谕 `Blind CV MAE`（`133.98 -> 126.48 ms`）及词级 `WER`（`98.12% -> 98.12%, Δ = 0.00 pp`）均完全无损，但 `GP31` 顺时序最后 `904` 条测试试次本身存在显著跨块非平稳漂移（`FP32` 自身 `Raw PER = 116.32%`，已处于插入过量区；而 `val` 切分 `PER = 80.06%` 仍健康故标定 `blank_bias = 0.0`），极薄的 `blank` 边界在动态 `INT8` 权重扰动下翻转放大为 `+19.35 pp` 插入误差（虽较 `v5.1.0` `+29.42 pp` 缓解 `10.07 pp`，仍未通过 `<= 0.50 pp` 门禁）。**端侧部署规范**：对此类高非平稳跨区段患者，应优先部署 **`FP32` ONNX**（`50.17 MiB`，单核 Xeon `9.35 ms` / Apple Silicon `0.91 ms`，仍远低于 `20 ms` 帧预算），或在未来版本引入 **QAT（量化感知训练）** / 在线无监督空白率稳态校准。
 
 > [!NOTE]
-> **原生 CPU vs. 浏览器 WASM 延迟语义与 `v5.1.1` 全测试集 M3 补测说明**：
-> 1. 上述 `0.65–0.70 ms`（Apple Silicon 单核）与 `2.70–3.34 ms`（Colab x86 单核）均为**原生单核 CPU `ONNX Runtime`** 实测单步延迟；浏览器端 `ONNX Runtime Web (WASM SIMD)` 实测延迟会因浏览器沙盒开销高于原生 CPU，前端 [`hf_space_wasm_demo/`](./hf_space_wasm_demo/README.md) 已严格区分两类口径并实时上报浏览器本机 `step_ms`。
-> 2. 当前本地仓库的 `outputs/v51_ubm_sprint/m3_q8_parity_report.json` 暂保留 `v5.1.0` 全测试集量化等价表；`v5.1.1` 已在 [`v51_ablation_runner.py`](./src/neuroflow/ubm_ieeg/v51_ablation_runner.py) 中完整接入 **`val` 校准 `blank_bias` 后的 `FP32 vs. Q8` 双口径等价审计**，在 Colab 挂载 Drive 后执行 `--stage m3_q8` 约 `2.5` 分钟即可直接覆写为 `v5.1.1` 全测等价报告。
+> **原生单核 CPU vs. 浏览器 WASM 延迟语义与线上资产包同步状态**：
+> 1. 上述 `0.65–0.70 ms`（Apple Silicon M 系列单核）与 `4.59–5.71 ms`（Colab 免费标准 2-vCPU Xeon 单核，`FP32` 为 `8.65–9.35 ms`）均为**原生单核 C++ `ONNX Runtime` 仅神经学生单步**实测延迟；浏览器端 `ONNX Runtime Web (WASM SIMD)` 实测延迟覆盖完整端到端（神经学生 + `2-Step MeanFlow` + `StreamingVocos`）与沙盒开销，前端 [`hf_space_wasm_demo/`](./hf_space_wasm_demo/README.md) 已严格分口径展示并实时上报本机 `step_ms`。
+> 2. 全部 `v5.1.1` 零跨行 2D 双极 `onnx_web/`（`4` 个 WASM 安全 `Q8` ONNX + `16` 条零泄露测试试次 + `schema_version = "v5.1.1"` 清单）、全部 5 份 `v5.1.1` JSON 审计报告（`v51/reports/`）及静态前端 [`TYTYZhu/NeuroFlow-Voice-v5-Demo`](https://huggingface.co/spaces/TYTYZhu/NeuroFlow-Voice-v5-Demo) 均已全量重打并同步上线。
 
 ---
 
@@ -171,7 +174,7 @@ Stage M2B 在 **Google Colab `NVIDIA A100-SXM4-80GB`** 上对 `Angrick 50words`�
 | **M1 因果蒸馏与 `A1` 护盾** | ① `v5.1.1` **`A1`（辅音护盾 + 先验去偏 `tau=0.50`）** 彻底逆转 `v5.1.0` 的 `EC2` 崩塌，较 `A0` 净降 **`-7.25 pp PER / -5.08 pp WER` (`p=0.0001`)**；② 在少样本开放词表 **`angrick_ngsls`** 上，**`UBM A1` (`90.30 ± 1.10%`) 同时显著击败 `From-Scratch` (`-10.32 pp, p=0.0001`) 与 `GRU-CTC` (`-11.51 pp, p=0.0001`)**；③ 双因子对照证实 `angrick_50words` 上 UBM `A0` 较 `Scratch+Viterbi` 净优 **`-4.24 pp` (`p=0.0007`)**，端到端 `v5` 合成 **`Whisper WER = 70.83%`**（较 `v5.1.0` `-8.34 pp`）。 | 在单患者固定稠密 `4 mm` 网格、样本充足的闭集任务上，**2 层因果 `GRU-CTC` 零 UBM 强基线**以显著优势领先 6 层坐标 Transformer（`50words: 54.12% vs 69.62%`；`EC2: 51.59% vs 55.26%`；`GP31: 79.57% vs 87.81%`, `p=0.0001`）；`GP31` 上 UBM 未能超越 `From-Scratch`（受 `seed=42` 离群点拖累）。 |
 | **M2A 15 脑零泄露跨被试** | `12` 脑共享空间核基座（`B1/B2`）在零目标 `val` 泄露前提下，以 **`p = 0.0001–0.021`** 彻底消除 `10/25` 试次极少样本目标脑的 CTC 插入失控（`GP33 -10.77 pp`, `sub-03 -100.35 pp`, `sub-08 -207.01 pp`）；在未见 ECoG `GP33` 上，`B2` 将零样本 **`blind_cv_boundary_mae_ms`** 显著压缩 **`-42.49 ms` (`101.5 -> 59.0 ms, p=0.0001`)**。 | 坍缩诊断诚实揭示：在未做统一 `MNI152` 非刚性配准的异构原生坐标与跨语种脑库上，**`0-shot` 输出坍缩于多数类音素先验（`top1 = 79–100%`）**；`B2` 相对 `B1` 在跨语种 `Dutch sEEG (N=14)` 上无显著 `PER` 增益（`p > 0.20` NS）；`Angrick` 三任务混合共训对 `NGSLS` 无显著 `PER` 收益（`p = 0.568` NS）。 |
 | **M2B 真 500 Hz `4/8/12 mm` 空间标度律** | 在 `angrick_50words` 真 `500 Hz` 单极重提 2D 双极标度律上，UBM 全三档以 `p = 0.0001` 显著击败 `From-Scratch`（`+9.34 / +7.78 / +27.84 pp`），并在临床宏电极 **`12 mm (18 ch)`** 上成功与 **`GRU-CTC` 发生交叉反超（`88.57% / cal 85.65%` vs `GRU 89.41% / cal 88.08%`）**！ | 在 `bouchard_EC2` 2 音素短音节标度律上，6 层坐标 Transformer 在 `seed=42` 暴露严重 CTC 插入离群（`172–258%`），而 `GRU-CTC` 在全部 15 次试验中保持极低方差（`±0.68%–5.77%`），凸显了在短音节任务中融合循环归纳偏置的必要性。 |
-| **M3 `INT8 Q8` 单核部署** | 全部 `4/4` `v5.1.1` 胜出模型在本地完成 `3.61×` 压缩（`14.54–14.59 MB`）、**`0.000000` 严格零未来泄露**与 **Apple Silicon 单核 CPU `0.65–0.70 ms P50`** 实时推理验证。 | 全测试集 `v5.1.1` `val`-校准 `blank_bias` 量化等价审计待 Colab 挂载 Drive 后 2.5 分钟一键补齐；浏览器 WASM 延迟高于原生 CPU，已于前端显式分口径展示。 |
+| **M3 `INT8 Q8` 单核部署** | 全部 `4/4` `v5.1.1` 胜出模型完成全测试集（`3,337` `val+test` 试次）奇偶审计：`3.61×` 压缩（`13.87–13.91 MiB`）、**`0.000000` 严格零未来泄露**、单核 CPU **`0.65–0.70 ms`（Apple Silicon）/ `4.59–5.71 ms`（Colab Xeon）**；`EC2` 仅 `1` 音素差（`+0.13 pp`），`50words` 经 `val` 校准 `blank_bias=-0.15` 收敛至 **`|ΔCalPER| = 0.12 pp`**，`NGSLS` 量化后 `PER` 反降 `-0.56/-1.38 pp`；线上 `onnx_web/` 与 HF Space 已全量同步。 | **`bouchard_GP31`** 在跨块非平稳漂移测试集上虽保持最小 `0.0241` Logit RMS、`+0.10 pp` 帧准、`-7.50 ms` Blind CV MAE 与 `0.00 pp` WER 零退化，但因 `val` 健康而 `test` 漂移导致贪心插入误差上升 `+19.35 pp`（暴露动态 PTQ 在薄空白边际下的边界；该类患者建议直接用 `FP32` 或未来引入 QAT）。 |
 
 ### 6.2 `v5.1.1` 封版声明与未来 `v6+` 临床连续句重启触发条件
 
@@ -190,7 +193,7 @@ cd Project_NeuroFlow_Voice
 # 2. 本地 2-Seed 全流程冒烟验证（< 30 秒，零外网数据依赖）
 ./.venv/bin/python scripts/run_v51_sprint.py --stage all --smoke --no-resume
 
-# 3. Google Colab L4 / A100 全量 5-Seed 一键复现（或单独补跑 2.5 分钟 M3 Q8 等价审计）
+# 3. Google Colab 全量 5-Seed 一键复现（或单独复现 M3 单核 CPU Q8 奇偶审计）
 # python3 -u scripts/colab_run_v51_sprint.py --stage all --seeds 42 2026 7 1337 99 --drive-run-name neuroflow_v511_ubm_sprint
 # python3 -u scripts/colab_run_v51_sprint.py --stage m3_q8 --seeds 42 2026 7 1337 99 --drive-run-name neuroflow_v511_ubm_sprint
 ```

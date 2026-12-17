@@ -42,12 +42,12 @@
           <div class="kpi-label">Utah 256-ch Spikes · ALS 128-ch ECoG · vSMC 256-ch 4mm ECoG</div>
         </div>
         <div class="kpi">
-          <div class="kpi-val emerald">9.98% / -12.0 pp</div>
-          <div class="kpi-label">T15 Whisper WER (9.98%) · Clinical ECoG UBM-KD Gain (-12.0 pp WER)</div>
+          <div class="kpi-val emerald">9.98% / -11.5 pp</div>
+          <div class="kpi-label">T15 Whisper WER (9.98%) · v5.1.1 Clinical ECoG 5-Seed UBM Gain (-11.5 pp vs GRU-CTC)</div>
         </div>
         <div class="kpi">
-          <div class="kpi-val">13.9 MB · 0.0 ms</div>
-          <div class="kpi-label">Q8 Student (3.61× smaller · 2.70–3.34 ms Native C++ CPU student-only · 0.0 Leak)</div>
+          <div class="kpi-val">13.9 MiB · 0.0 ms</div>
+          <div class="kpi-label">Q8 Student (3.61× smaller · 0.66–0.70 ms M-series / 4.59–5.71 ms Xeon 1-core CPU · 0.0 Leak)</div>
         </div>
         <div class="kpi">
           <div class="kpi-val amber">50 FPS 3D Grid / AC-PC</div>
@@ -208,7 +208,7 @@
           </table>
           <div class="note-box" style="margin-top:10px; font-size:0.76rem;">
             <strong>Latency Measurement Semantics:</strong>
-            <code>2.70–3.34 ms P50</code> is measured on single-core <strong>native C++ ONNX Runtime</strong> (student step only on pre-extracted <code>50 Hz</code> features).
+            <code>4.59–5.71 ms P50</code> (Colab 2-vCPU Xeon) / <code>0.66–0.70 ms P50</code> (Apple Silicon) is measured on single-core <strong>native C++ ONNX Runtime</strong> (student step only on pre-extracted <code>50 Hz</code> features; <code>13.87–13.91 MiB</code> Q8).
             Live telemetry tiles below measure <strong>browser WASM SIMD</strong> full client-side student + <code>2-Step MeanFlow + Vocos</code> wall-clock step time on your device.
           </div>
         </div>
@@ -685,7 +685,7 @@
               </tr>
               <tr>
                 <td><strong>Native C++ CPU ONNX (Clinical iEEG Q8 Student-Only)</strong></td>
-                <td class="hi">2.70–3.34 ms (50 Hz feats)</td>
+                <td class="hi">4.59–5.71 ms Xeon · 0.66–0.70 ms M-series</td>
                 <td class="num">20.00 ms</td>
                 <td class="hi">Student-only step</td>
               </tr>
@@ -711,7 +711,7 @@
           </table>
           <div class="note-box" style="margin-top:10px; font-size:0.76rem;">
             <strong>Native C++ CPU vs. Browser WASM Latency Semantics:</strong>
-            <code>2.70–3.34 ms P50</code> is measured on single-core native C++ ONNX Runtime for the <strong>student step only</strong> on pre-extracted <code>50 Hz</code> causal features.
+            <code>4.59–5.71 ms P50</code> (Colab 2-vCPU Xeon) / <code>0.66–0.70 ms P50</code> (Apple Silicon) is measured on single-core native C++ ONNX Runtime for the <strong>student step only</strong> on pre-extracted <code>50 Hz</code> causal features.
             Browser WASM SIMD timings measure full client-side student + <code>2-Step MeanFlow + Vocos</code> wall-clock step time live on the user's device.
           </div>
 
@@ -726,9 +726,9 @@
             </thead>
             <tbody>
               <tr>
-                <td><code>*_student_q8.onnx</code> (Clinical iEEG v5.1)</td>
-                <td class="num">13.87–13.91 MB</td>
-                <td class="hi">3.61× smaller · 2.70–3.34 ms native C++ CPU P50 (student-only) · 0.000000 Leak</td>
+                <td><code>*_student_q8.onnx</code> (Clinical iEEG v5.1.1)</td>
+                <td class="num">13.87–13.91 MiB</td>
+                <td class="hi">3.61× smaller · 4.59–5.71 ms Xeon / 0.66–0.70 ms M-series 1-core CPU P50 (student-only) · 0.000000 Leak</td>
               </tr>
               <tr>
                 <td><code>meanflow_step_q8.onnx</code> (Unified 1S/2S)</td>
