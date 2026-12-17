@@ -1,0 +1,247 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1560 880" width="1560" height="880" role="img" aria-label="NeuroFlow-Voice v5.1.1 End-to-End Real-Time Causal Architecture">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#090e1a" />
+      <stop offset="55%" stop-color="#0f172a" />
+      <stop offset="100%" stop-color="#131830" />
+    </linearGradient>
+    <linearGradient id="hdr" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#14213d" />
+      <stop offset="50%" stop-color="#1b2244" />
+      <stop offset="100%" stop-color="#1f193d" />
+    </linearGradient>
+    <linearGradient id="cardMicro" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#172442" />
+      <stop offset="100%" stop-color="#10192e" />
+    </linearGradient>
+    <linearGradient id="cardClin" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#14292e" />
+      <stop offset="100%" stop-color="#0d1c22" />
+    </linearGradient>
+    <linearGradient id="cardSappi" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1e2248" />
+      <stop offset="100%" stop-color="#131733" />
+    </linearGradient>
+    <linearGradient id="cardFlow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#281a45" />
+      <stop offset="100%" stop-color="#16122b" />
+    </linearGradient>
+    <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <path d="M 28 0 L 0 0 0 28" fill="none" stroke="#1e293b" stroke-width="0.7" opacity="0.5" />
+    </pattern>
+    <marker id="arrBlue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#38bdf8" />
+    </marker>
+    <marker id="arrTeal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#2dd4bf" />
+    </marker>
+    <marker id="arrIndigo" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#818cf8" />
+    </marker>
+    <marker id="arrPurple" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#c084fc" />
+    </marker>
+    <marker id="arrAmber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#fbbf24" />
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+      .h1 { font-size: 24px; font-weight: 700; fill: #f8fafc; }
+      .sub { font-size: 13px; fill: #94a3b8; }
+      .badge { font-size: 11.5px; font-weight: 600; }
+      .col-tag { font-size: 11px; font-weight: 700; letter-spacing: 0.7px; }
+      .col-h { font-size: 15.5px; font-weight: 700; fill: #f1f5f9; }
+      .ct { font-size: 13.5px; font-weight: 700; }
+      .tx { font-size: 11.8px; fill: #cbd5e1; }
+      .sm { font-size: 10.8px; fill: #94a3b8; }
+      .code { font-size: 11px; font-weight: 600; }
+    </style>
+  </defs>
+
+  <rect width="1560" height="880" rx="16" fill="url(#bg)" />
+  <rect width="1560" height="880" rx="16" fill="url(#grid)" />
+
+  <!-- Top Header -->
+  <rect x="26" y="22" width="1508" height="86" rx="13" fill="url(#hdr)" stroke="#334155" stroke-width="1.4" />
+  <text x="48" y="56" class="sans h1">NeuroFlow-Voice (v5.1.1) · 端到端零前瞻实时脑机语音合成架构</text>
+  <text x="48" y="83" class="sans sub">双轨神经输入 (微电极阵列 + 临床 ECoG / 3D-sEEG)  ×  多尺度因果神经编码  ×  被试无关 45D SAPPI 双时钟瓶颈  ×  永久冻结 160 人 2-Step MeanFlow 声学底座</text>
+
+  <rect x="980" y="38" width="166" height="32" rx="16" fill="#064e3b" stroke="#34d399" stroke-width="1.2" />
+  <text x="1063" y="59" text-anchor="middle" class="mono badge" fill="#6ee7b7">0.0 ms Lookahead</text>
+
+  <rect x="1158" y="38" width="174" height="32" rx="16" fill="#1e3a5f" stroke="#38bdf8" stroke-width="1.2" />
+  <text x="1245" y="59" text-anchor="middle" class="mono badge" fill="#7dd3fc">S1-Dense: 33.6 ms</text>
+
+  <rect x="1344" y="38" width="168" height="32" rx="16" fill="#3b1748" stroke="#c084fc" stroke-width="1.2" />
+  <text x="1428" y="59" text-anchor="middle" class="mono badge" fill="#e9d5ff">S2 WER: 9.98%</text>
+
+  <!-- ==================== COLUMN 1: CAUSAL DSP & INPUTS ==================== -->
+  <rect x="26" y="126" width="320" height="656" rx="13" fill="#0b1324" stroke="#334155" stroke-width="1.3" />
+  <text x="44" y="152" class="mono col-tag" fill="#38bdf8">LAYER 1 · CAUSAL NEURAL DSP</text>
+  <text x="44" y="175" class="sans col-h">双轨神经采集与因果信号处理</text>
+
+  <!-- Track 1 Card -->
+  <rect x="42" y="196" width="288" height="238" rx="11" fill="url(#cardMicro)" stroke="#38bdf8" stroke-width="1.3" />
+  <text x="58" y="221" class="sans ct" fill="#7dd3fc">轨道 A：皮层内微电极 (Utah Array)</text>
+  <text x="58" y="241" class="mono sm">T15 · 256-ch vSMC · 100 Hz / 50 Hz</text>
+  <line x1="58" y1="252" x2="314" y2="252" stroke="#23385c" stroke-width="1" />
+  <text x="58" y="274" class="sans tx">• 阈值穿越脉冲计数 (Threshold Crossings)</text>
+  <text x="58" y="295" class="sans tx">• 300–1000 Hz 脉冲频带功率 (Spike Power)</text>
+  <text x="58" y="316" class="sans tx">• 半高斯因果 FIR 平滑 (零相位振铃泄露)</text>
+  <text x="58" y="337" class="sans tx">• 100% 仅顺时序 train 集拟合 Z-Score</text>
+  <text x="58" y="358" class="sans sm">  支持 B2V25 (10 ms) 与 B2T25 (20 ms) 锁相输入</text>
+  <rect x="58" y="376" width="256" height="42" rx="7" fill="#091224" stroke="#0284c7" stroke-width="1" />
+  <text x="186" y="394" text-anchor="middle" class="mono code" fill="#7dd3fc">x_t ∈ ℝ^512 @ 100 / 50 Hz</text>
+  <text x="186" y="410" text-anchor="middle" class="mono sm">open_memmap 零拷贝分片</text>
+
+  <!-- Track 2 Card -->
+  <rect x="42" y="452" width="288" height="312" rx="11" fill="url(#cardClin)" stroke="#2dd4bf" stroke-width="1.3" />
+  <text x="58" y="477" class="sans ct" fill="#5eead4">轨道 B：临床颅内脑电 (ECoG / 3D-sEEG)</text>
+  <text x="58" y="497" class="mono sm">15 Brains · 128/256-ch ECoG &amp; Depth sEEG</text>
+  <line x1="58" y1="508" x2="314" y2="508" stroke="#1d3d42" stroke-width="1" />
+  <text x="58" y="530" class="sans tx">• 状态保持因果重采样至 500 Hz (sosfilt zi)</text>
+  <text x="58" y="551" class="sans tx">• 零跨行 2D 物理相邻双极差分导联</text>
+  <text x="58" y="571" class="mono sm">  (消除 8×8 / 16×16 网格行尾跨折伪影)</text>
+  <text x="58" y="593" class="sans tx">• 双子带因果 High-Gamma (70–105, 105–150 Hz)</text>
+  <text x="58" y="614" class="sans tx">• 因果局部运动电位 (LMP) 同步降采样 50 Hz</text>
+  <text x="58" y="635" class="sans tx">• 原生三维坐标保留 (皮层网格模板 / 表面 / AC-PC)</text>
+  <text x="58" y="656" class="sans sm">  支持 4 mm / 8 mm / 12 mm 真实物理间距提取</text>
+  <rect x="58" y="674" width="256" height="72" rx="7" fill="#071519" stroke="#14b8a6" stroke-width="1" />
+  <text x="186" y="694" text-anchor="middle" class="mono code" fill="#5eead4">Angrick 128-ch → 378D @ 50 Hz</text>
+  <text x="186" y="713" text-anchor="middle" class="mono code" fill="#5eead4">Bouchard 256-ch → 765D @ 50 Hz</text>
+  <text x="186" y="732" text-anchor="middle" class="mono sm">+ 3D Coords (x, y, z) ∈ ℝ^(N_bp × 3)</text>
+
+  <!-- ==================== COLUMN 2: READ-IN & CAUSAL ENCODERS ==================== -->
+  <rect x="378" y="126" width="386" height="656" rx="13" fill="#0b1324" stroke="#334155" stroke-width="1.3" />
+  <text x="396" y="152" class="mono col-tag" fill="#60a5fa">LAYER 2 · SPATIAL READ-IN &amp; CAUSAL ENCODER</text>
+  <text x="396" y="175" class="sans col-h">可插拔空间读入与多尺度因果解码器</text>
+
+  <!-- Track 1 Encoder -->
+  <rect x="394" y="196" width="354" height="238" rx="11" fill="url(#cardMicro)" stroke="#60a5fa" stroke-width="1.3" />
+  <text x="410" y="221" class="sans ct" fill="#93c5fd">微电极三时钟编码器 (TriModalB2VFrontend)</text>
+  <text x="410" y="241" class="mono sm">SharedAnchorReadIn + LoRAResidualSessionReadIn</text>
+  <line x1="410" y1="252" x2="732" y2="252" stroke="#243559" stroke-width="1" />
+  <text x="410" y="274" class="sans tx">• 按日仿射 + 低秩残差读入 (&lt;17 s 跨月漂移极速校准)</text>
+  <text x="410" y="295" class="sans tx">• 100 Hz → 50 Hz 因果步进卷积干路 (LPCNet + 4×256 RVQ)</text>
+  <text x="410" y="316" class="sans tx">• 12.5 Hz 滑窗 RoPE 因果 Transformer (8L, d=512, W=64)</text>
+  <text x="410" y="337" class="sans tx">• 环形 KV-Cache 单帧递推 (批/流式误差 &lt; 1e-5)</text>
+  <rect x="410" y="358" width="322" height="58" rx="7" fill="#091224" stroke="#3b82f6" stroke-width="1" />
+  <text x="571" y="379" text-anchor="middle" class="mono code" fill="#93c5fd">输出: 12.5 Hz CTC + 50 Hz 音素/韵律</text>
+  <text x="571" y="399" text-anchor="middle" class="mono sm">+ 384D 密集声学残差特征 cond_dense_50hz</text>
+
+  <!-- Track 2 Encoder Option 1: Perceiver + Causal Student -->
+  <rect x="394" y="452" width="354" height="192" rx="11" fill="url(#cardClin)" stroke="#2dd4bf" stroke-width="1.3" />
+  <text x="410" y="476" class="sans ct" fill="#5eead4">临床三维空间核学生 (CausalDistilledIEEGStudent)</text>
+  <text x="410" y="495" class="mono sm">适用：少样本开放词表 / 12 mm 稀疏宏电极 / 跨脑迁移</text>
+  <line x1="410" y1="505" x2="732" y2="505" stroke="#1d3d42" stroke-width="1" />
+  <text x="410" y="526" class="sans tx">• PerceiverCoordReadIn：满秩 3D 傅里叶坐标核 + √(N/32) 缩放</text>
+  <text x="410" y="547" class="sans tx">• 6 层 RoPE 滑窗因果 Transformer (d=384, h=6, W=48)</text>
+  <text x="410" y="568" class="sans tx">• 吸收离线 Universal Brain (113k h) 知识，在线 100% 卸载教师</text>
+  <rect x="410" y="584" width="322" height="46" rx="7" fill="#071519" stroke="#14b8a6" stroke-width="1" />
+  <text x="571" y="603" text-anchor="middle" class="mono code" fill="#5eead4">INT8 Q8 ONNX: 14.5 MB · 0.65–0.70 ms P50</text>
+  <text x="571" y="620" text-anchor="middle" class="mono sm">(Apple Silicon 1-Core CPU · 0.000000 未来泄露)</text>
+
+  <!-- Track 2 Encoder Option 2: Causal GRU-CTC -->
+  <rect x="394" y="656" width="354" height="108" rx="11" fill="#13202e" stroke="#fbbf24" stroke-width="1.2" />
+  <text x="410" y="680" class="sans ct" fill="#fcd34d">临床稠密闭集基线 (CausalGRUCTCIeegBaseline)</text>
+  <text x="410" y="699" class="mono sm">适用：单患者固定稠密 4 mm 网格充足样本闭集任务</text>
+  <text x="410" y="722" class="sans tx">• 严格因果移位线性时域混合 + 2 层单向 GRU (d=256, ~1.1M)</text>
+  <text x="410" y="743" class="mono code" fill="#fde68a">50words: 54.1% PER / 35.5% WER | EC2: 51.6% PER</text>
+
+  <!-- Arrows Col 1 -> Col 2 -->
+  <path d="M 330 315 L 392 315" fill="none" stroke="#38bdf8" stroke-width="2.2" marker-end="url(#arrBlue)" />
+  <path d="M 330 555 L 392 555" fill="none" stroke="#2dd4bf" stroke-width="2.2" marker-end="url(#arrTeal)" />
+  <path d="M 356 555 L 356 710 L 392 710" fill="none" stroke="#fbbf24" stroke-width="1.8" stroke-dasharray="5,4" marker-end="url(#arrAmber)" />
+
+  <!-- ==================== COLUMN 3: 45D SAPPI DUAL-CLOCK ==================== -->
+  <rect x="796" y="126" width="352" height="656" rx="13" fill="#0b1324" stroke="#334155" stroke-width="1.3" />
+  <text x="814" y="152" class="mono col-tag" fill="#818cf8">LAYER 3 · SUBJECT-AGNOSTIC INTERFACE</text>
+  <text x="814" y="175" class="sans col-h">45D SAPPI 双时钟标准瓶颈契约</text>
+
+  <!-- SAPPI Tensor Layout Box -->
+  <rect x="812" y="196" width="320" height="176" rx="11" fill="url(#cardSappi)" stroke="#818cf8" stroke-width="1.4" />
+  <text x="828" y="221" class="sans ct" fill="#a5b4fc">标准 50 Hz × 45D 物理语音接口</text>
+  <text x="828" y="241" class="sans sm">彻底解耦「前端脑电模态/患者」与「后端真人声码器」</text>
+  <line x1="828" y1="252" x2="1116" y2="252" stroke="#2b3163" stroke-width="1" />
+  <rect x="828" y="264" width="288" height="28" rx="5" fill="#111633" stroke="#4f46e5" stroke-width="1" />
+  <text x="838" y="282" class="mono code" fill="#93c5fd">[0:41]  41 类 ARPAbet 音素后验单纯形</text>
+  <rect x="828" y="298" width="288" height="28" rx="5" fill="#111633" stroke="#6366f1" stroke-width="1" />
+  <text x="838" y="316" class="mono code" fill="#c4b5fd">[41]    因果音素驻留计时 tanh(dwell / 8)</text>
+  <rect x="828" y="332" width="288" height="28" rx="5" fill="#111633" stroke="#8b5cf6" stroke-width="1" />
+  <text x="838" y="350" class="mono code" fill="#ddd6fe">[42:45] 韵律包络 [Δlog f0, Energy, VAD]</text>
+
+  <!-- Clock 1: Mode S1-Dense -->
+  <rect x="812" y="390" width="320" height="172" rx="11" fill="#151c38" stroke="#38bdf8" stroke-width="1.3" />
+  <text x="828" y="415" class="sans ct" fill="#7dd3fc">Mode S1-Dense · 帧同步听觉反馈轨</text>
+  <text x="828" y="434" class="mono code" fill="#34d399">&lt; 34 ms 端到端 · 零词等待 · 零语言模型</text>
+  <line x1="828" y1="445" x2="1116" y2="445" stroke="#233259" stroke-width="1" />
+  <text x="828" y="467" class="sans tx">• 20 ms 逐帧直出 FrameSyncSAPPIStream</text>
+  <text x="828" y="488" class="sans tx">• DysarthricRefractoryPacer 零前瞻不应期门控</text>
+  <text x="828" y="508" class="sans sm">  (实时截断 ALS 构音障碍慢语速拖音与音节复读)</text>
+  <text x="828" y="529" class="sans tx">• 可选注入 has_dense 门控 Gated-LoRA 声学残差</text>
+  <text x="828" y="548" class="mono sm">  实测: 33.62 ms E2E · Whisper WER 40.68%</text>
+
+  <!-- Clock 2: Mode S2 -->
+  <rect x="812" y="578" width="320" height="186" rx="11" fill="#1d183b" stroke="#c084fc" stroke-width="1.3" />
+  <text x="828" y="603" class="sans ct" fill="#d8b4fe">Mode S2 · 词边界提交高可懂度轨</text>
+  <text x="828" y="622" class="mono code" fill="#f0abfc">~149 ms 词提交 · 自然录音室语速与韵律</text>
+  <line x1="828" y1="633" x2="1116" y2="633" stroke="#33275c" stroke-width="1" />
+  <text x="828" y="655" class="sans tx">• 发音前缀树 CTC 束搜索 + CausalWordLM</text>
+  <text x="828" y="675" class="sans sm">  (单步 0.081 ms，内置词内犹豫 SIL 吸收机制)</text>
+  <text x="828" y="696" class="sans tx">• 跨词状态保持 CausalSAPPIProsodyPredictor</text>
+  <text x="828" y="717" class="sans tx">• dense_gate = 0 锁定 100% 原生录音室声学先验</text>
+  <text x="828" y="742" class="mono code" fill="#e9d5ff">实测: Text WER 6.03% · Whisper WER 9.98%</text>
+
+  <!-- Arrows Col 2 -> Col 3 -->
+  <path d="M 748 315 L 810 284" fill="none" stroke="#818cf8" stroke-width="2.2" marker-end="url(#arrIndigo)" />
+  <path d="M 748 548 L 780 548 L 780 310 L 810 310" fill="none" stroke="#2dd4bf" stroke-width="2.0" marker-end="url(#arrTeal)" />
+  <path d="M 748 710 L 786 710 L 786 336 L 810 336" fill="none" stroke="#fbbf24" stroke-width="1.7" stroke-dasharray="5,4" marker-end="url(#arrAmber)" />
+  <path d="M 972 372 L 972 388" fill="none" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrBlue)" />
+  <path d="M 972 562 L 972 576" fill="none" stroke="#c084fc" stroke-width="2" marker-end="url(#arrPurple)" />
+
+  <!-- ==================== COLUMN 4: FROZEN 2-STEP MEANFLOW & VOCODER ==================== -->
+  <rect x="1180" y="126" width="354" height="656" rx="13" fill="#0b1324" stroke="#334155" stroke-width="1.3" />
+  <text x="1198" y="152" class="mono col-tag" fill="#c084fc">LAYER 4 · FROZEN GENERATIVE VOICE BACKEND</text>
+  <text x="1198" y="175" class="sans col-h">160 说话人均值流声学合成后端</text>
+
+  <!-- 2-Step MeanFlow -->
+  <rect x="1196" y="196" width="322" height="270" rx="11" fill="url(#cardFlow)" stroke="#c084fc" stroke-width="1.4" />
+  <text x="1212" y="221" class="sans ct" fill="#e9d5ff">🔒 永久冻结 2-Step MeanFlow 生成头</text>
+  <text x="1212" y="241" class="mono sm">LibriTTS-R 100h · 160 真人音色 (80F + 80M)</text>
+  <line x1="1212" y1="252" x2="1502" y2="252" stroke="#3d2863" stroke-width="1" />
+  <text x="1212" y="274" class="sans tx">• 8 层因果扩张卷积 AdaLN-Zero (hidden=512)</text>
+  <text x="1212" y="295" class="sans tx">• 有界 x̂₁ 端点参数化 + CFG 烘焙蒸馏</text>
+  <text x="1212" y="316" class="sans tx">• 凸中点两步求解 τ: 0 → 0.55 → 1.0 (NFE = 2)</text>
+  <text x="1212" y="337" class="sans sm">  (Mode S1 支持 NFE = 1 一步极速直出)</text>
+  <text x="1212" y="358" class="sans tx">• 自然谐波纹理锁定 noise_scale = 0.15</text>
+  <text x="1212" y="379" class="sans tx">• 任意男女说话人音色 0 重训毫秒级热切换</text>
+  <rect x="1212" y="398" width="290" height="52" rx="7" fill="#120d24" stroke="#a855f7" stroke-width="1" />
+  <text x="1357" y="419" text-anchor="middle" class="mono code" fill="#e9d5ff">先验盲测: Whisper WER 13.10%</text>
+  <text x="1357" y="438" text-anchor="middle" class="mono sm">高频共振峰调制锐度恢复 90.8%</text>
+
+  <!-- Streaming Vocoder -->
+  <rect x="1196" y="484" width="322" height="280" rx="11" fill="#151936" stroke="#38bdf8" stroke-width="1.3" />
+  <text x="1212" y="509" class="sans ct" fill="#7dd3fc">双空间流式波形重建 (24 kHz Audio)</text>
+  <text x="1212" y="529" class="mono sm">严格物理帧因果 · 批处理/流式位级对齐</text>
+  <line x1="1212" y1="540" x2="1502" y2="540" stroke="#24305c" stroke-width="1" />
+  <text x="1212" y="563" class="sans tx">• 主力 Space A (StreamingVocos ONNX)：</text>
+  <text x="1212" y="584" class="sans sm">  - 50 Hz 100-bin Log-Mel → 15:8 两点因果插值</text>
+  <text x="1212" y="604" class="sans sm">  - 93.75 Hz 历史帧缓冲 + 10.67 ms Hann 窗 OLA</text>
+  <text x="1212" y="628" class="sans tx">• 可选 Space B (Kyutai Mimi 12.5 Hz)：</text>
+  <text x="1212" y="649" class="sans sm">  - 4:1 锁相 64D 仅训练集 SVD 正交白化流形</text>
+  <rect x="1212" y="672" width="290" height="74" rx="8" fill="#081624" stroke="#34d399" stroke-width="1.2" />
+  <text x="1357" y="695" text-anchor="middle" class="sans ct" fill="#6ee7b7">24,000 Hz 实时自然语音流输出</text>
+  <text x="1357" y="716" text-anchor="middle" class="mono sm">pylsl 闭环流 / 本地单核 CPU ONNX</text>
+  <text x="1357" y="734" text-anchor="middle" class="mono sm">纯浏览器 WASM SIMD ($0 服务器成本)</text>
+
+  <!-- Arrows Col 3 -> Col 4 -->
+  <path d="M 1132 476 L 1164 476 L 1164 310 L 1194 310" fill="none" stroke="#38bdf8" stroke-width="2.2" marker-end="url(#arrBlue)" />
+  <path d="M 1132 670 L 1172 670 L 1172 350 L 1194 350" fill="none" stroke="#c084fc" stroke-width="2.2" marker-end="url(#arrPurple)" />
+  <path d="M 1357 466 L 1357 482" fill="none" stroke="#c084fc" stroke-width="2.2" marker-end="url(#arrPurple)" />
+
+  <!-- Bottom Invariant Footer Bar -->
+  <rect x="26" y="798" width="1508" height="60" rx="11" fill="#0f172a" stroke="#334155" stroke-width="1.2" />
+  <text x="48" y="824" class="mono code" fill="#34d399">HARD ENGINEERING INVARIANTS</text>
+  <text x="48" y="844" class="sans sm">① 未来帧 +50.0 扰动测试 max_future_leak == 0.000000    ② 批处理 vs 单帧递推 vs ONNX 导出数值误差 &lt; 1e-5    ③ 缩放器 / 2D 双极 / 词级 LM / Viterbi 对齐 100% 仅在顺时序 train 拟合    ④ 全库 mypy --strict 零错误</text>
+</svg>

@@ -1,0 +1,171 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1560 830" width="1560" height="830" role="img" aria-label="NeuroFlow-Voice v5.1.1 Decoupled Training and Privileged Causal Distillation Pipeline">
+  <defs>
+    <linearGradient id="bgT" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#090e1a" />
+      <stop offset="60%" stop-color="#0f172a" />
+      <stop offset="100%" stop-color="#14162e" />
+    </linearGradient>
+    <linearGradient id="hdrT" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#1a183b" />
+      <stop offset="50%" stop-color="#15233d" />
+      <stop offset="100%" stop-color="#11292e" />
+    </linearGradient>
+    <pattern id="gridT" width="28" height="28" patternUnits="userSpaceOnUse">
+      <path d="M 28 0 L 0 0 0 28" fill="none" stroke="#1e293b" stroke-width="0.7" opacity="0.5" />
+    </pattern>
+    <marker id="aPurp" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#c084fc" />
+    </marker>
+    <marker id="aCyan" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#38bdf8" />
+    </marker>
+    <marker id="aTeal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#2dd4bf" />
+    </marker>
+    <marker id="aAmb" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#fbbf24" />
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+      .h1 { font-size: 23.5px; font-weight: 700; fill: #f8fafc; }
+      .sub { font-size: 13px; fill: #94a3b8; }
+      .p-tag { font-size: 11px; font-weight: 700; letter-spacing: 0.7px; }
+      .p-title { font-size: 15.5px; font-weight: 700; fill: #f8fafc; }
+      .st { font-size: 13px; font-weight: 700; }
+      .tx { font-size: 11.5px; fill: #cbd5e1; }
+      .sm { font-size: 10.6px; fill: #94a3b8; }
+      .code { font-size: 10.8px; font-weight: 600; }
+    </style>
+  </defs>
+
+  <rect width="1560" height="830" rx="16" fill="url(#bgT)" />
+  <rect width="1560" height="830" rx="16" fill="url(#gridT)" />
+
+  <!-- Header -->
+  <rect x="26" y="20" width="1508" height="82" rx="13" fill="url(#hdrT)" stroke="#334155" stroke-width="1.4" />
+  <text x="48" y="53" class="sans h1">NeuroFlow-Voice (v5.1.1) · 三阶段全解耦训练与离线特权因果蒸馏范式</text>
+  <text x="48" y="79" class="sans sub">被试无关 100h 真人声学先验一次预训练永久冻结  ·  微电极双语料前瞻协同  ·  临床 iEEG 11.3 万小时脑基座离线微调 → 0.0 ms 因果学生蒸馏</text>
+
+  <!-- ==================== STAGE 1: ACOUSTIC PRIOR ==================== -->
+  <rect x="26" y="118" width="1508" height="186" rx="13" fill="#131129" stroke="#9333ea" stroke-width="1.4" />
+  <text x="46" y="144" class="mono p-tag" fill="#d8b4fe">STAGE 1 · SUBJECT-AGNOSTIC STUDIO VOICE PRIOR (TRAINED ONCE, PERMANENTLY FROZEN)</text>
+  <text x="46" y="167" class="sans p-title">第一阶段：160 说话人 2-Step MeanFlow 真人声学底座预训练（完全独立于脑电数据，跨所有患者零重训共享）</text>
+
+  <!-- S1 Step 1 -->
+  <rect x="46" y="182" width="336" height="106" rx="9" fill="#1c1638" stroke="#7e22ce" stroke-width="1.1" />
+  <text x="60" y="205" class="sans st" fill="#e9d5ff">1A · 语料对齐与慢语速增强</text>
+  <text x="60" y="226" class="sans tx">• LibriTTS-R 100h (80F + 80M = 160 说话人)</text>
+  <text x="60" y="246" class="sans tx">• 20 ms MAP 音素变点对齐 → 标准 45D SAPPI</text>
+  <text x="60" y="266" class="sans sm">• 注入 25% 构音障碍慢语速增强 (消除长塞音嘶声)</text>
+
+  <!-- S1 Step 2 -->
+  <rect x="412" y="182" width="346" height="106" rx="9" fill="#1c1638" stroke="#9333ea" stroke-width="1.1" />
+  <text x="426" y="205" class="sans st" fill="#e9d5ff">1B · 帧因果 OT-CFM → 2-Step MeanFlow</text>
+  <text x="426" y="226" class="sans tx">• 20k 步 Frame-Causal OT-CFM 教师轨迹训练</text>
+  <text x="426" y="246" class="sans tx">• 12k 步有界 x̂₁ 端点参数化 + CFG 烘焙自蒸馏</text>
+  <text x="426" y="266" class="mono sm">  学习凸中点 τ: 0 → 0.55 → 1.0 平均速度场 (hidden=512)</text>
+
+  <!-- S1 Step 3 -->
+  <rect x="788" y="182" width="360" height="106" rx="9" fill="#1c1638" stroke="#a855f7" stroke-width="1.1" />
+  <text x="802" y="205" class="sans st" fill="#e9d5ff">1C · 可微声学可懂度无教师精调 (Polish)</text>
+  <text x="802" y="226" class="sans tx">• 3k 步直通 2-Step 生成谱优化 (摆脱教师平滑上界)</text>
+  <text x="802" y="246" class="sans tx">• 冻结 MelPhonemeIntelligibilityHead 音素分类损失</text>
+  <text x="802" y="266" class="sans sm">• 可微 Vocos 解码 + 掩码多分辨率 STFT 共振峰损失</text>
+
+  <!-- S1 Output Lock -->
+  <rect x="1178" y="182" width="336" height="106" rx="9" fill="#291540" stroke="#e879f9" stroke-width="1.5" />
+  <text x="1346" y="209" text-anchor="middle" class="sans st" fill="#f5d0fe">🔒 永久冻结声学底座权重</text>
+  <text x="1346" y="232" text-anchor="middle" class="mono code" fill="#f0abfc">TYTYZhu/NeuroFlow-Voice-v5</text>
+  <text x="1346" y="253" text-anchor="middle" class="sans tx">45D SAPPI → 24 kHz 160 人自然语音</text>
+  <text x="1346" y="273" text-anchor="middle" class="mono sm">先验 Whisper WER: 13.10% (Streaming: 14.29%)</text>
+
+  <path d="M 382 235 L 410 235" fill="none" stroke="#c084fc" stroke-width="2" marker-end="url(#aPurp)" />
+  <path d="M 758 235 L 786 235" fill="none" stroke="#c084fc" stroke-width="2" marker-end="url(#aPurp)" />
+  <path d="M 1148 235 L 1176 235" fill="none" stroke="#c084fc" stroke-width="2.2" marker-end="url(#aPurp)" />
+
+  <!-- ==================== STAGE 2A: INTRACORTICAL TRACK ==================== -->
+  <rect x="26" y="322" width="1508" height="192" rx="13" fill="#0d182c" stroke="#0284c7" stroke-width="1.3" />
+  <text x="46" y="348" class="mono p-tag" fill="#38bdf8">STAGE 2A · INTRACORTICAL MICROELECTRODE TRACK (CONTINUOUS OPEN-VOCABULARY SPEECH)</text>
+  <text x="46" y="371" class="sans p-title">第二阶段 A（微电极轨道）：双语料严格前瞻协同训练 × 跨韵律流蒸馏 × 构音障碍 Gated-LoRA 桥接</text>
+
+  <rect x="46" y="388" width="346" height="108" rx="9" fill="#13233f" stroke="#0284c7" stroke-width="1.1" />
+  <text x="60" y="411" class="sans st" fill="#7dd3fc">2A-1 · 严格时间锚点与零重叠防火墙</text>
+  <text x="60" y="432" class="sans tx">• 合并同脑 B2V25 (100 Hz) + B2T25 (50 Hz)</text>
+  <text x="60" y="452" class="sans tx">• 按日期严格截断未来会话，剔除全部重叠提示句</text>
+  <text x="60" y="472" class="mono sm">  0.0% 评估文本泄露 · 仅 core_train 训练词级 LM</text>
+
+  <rect x="422" y="388" width="356" height="108" rx="9" fill="#13233f" stroke="#0ea5e9" stroke-width="1.1" />
+  <text x="436" y="411" class="sans st" fill="#7dd3fc">2A-2 · Masked SSL + 三模态多任务监督</text>
+  <text x="436" y="432" class="sans tx">• 18% 连续神经片段遮挡自监督重构 (Masked Span SSL)</text>
+  <text x="436" y="452" class="sans tx">• 联合监督 20D LPCNet + 4×256 RVQ + 12.5 Hz CTC</text>
+  <text x="436" y="472" class="mono sm">  + 50 Hz 帧音素与韵律头 → Raw PER 压至 9.71%</text>
+
+  <rect x="808" y="388" width="356" height="108" rx="9" fill="#13233f" stroke="#38bdf8" stroke-width="1.1" />
+  <text x="822" y="411" class="sans st" fill="#7dd3fc">2A-3 · 跨韵律蒸馏 (S2) &amp; Gated-LoRA (S1)</text>
+  <text x="822" y="432" class="sans tx">• Mode S2：对齐冻结 GT_SAPPI 消除预测韵律分布差</text>
+  <text x="822" y="452" class="sans tx">• Mode S1：0 初始化 has_dense Gated-LoRA + STE 微调</text>
+  <text x="822" y="472" class="sans sm">  (dense_gate=0 时与冻结 Stage 1 录音室底座位级恒等)</text>
+
+  <rect x="1194" y="388" width="302" height="108" rx="9" fill="#0f2938" stroke="#34d399" stroke-width="1.3" />
+  <text x="1345" y="413" text-anchor="middle" class="sans st" fill="#6ee7b7">跨月神经漂移秒级校准</text>
+  <text x="1345" y="436" text-anchor="middle" class="sans tx">冻结 &gt;99% 主干，仅微调低秩读入层</text>
+  <text x="1345" y="457" text-anchor="middle" class="mono code" fill="#7dd3fc">留出日 25 句 (13.0 s) → 8.51% PER</text>
+  <text x="1345" y="477" text-anchor="middle" class="mono sm">Mode S2: 9.98% WER · S1: 33.62 ms</text>
+
+  <path d="M 392 442 L 420 442" fill="none" stroke="#38bdf8" stroke-width="2" marker-end="url(#aCyan)" />
+  <path d="M 778 442 L 806 442" fill="none" stroke="#38bdf8" stroke-width="2" marker-end="url(#aCyan)" />
+  <path d="M 1164 442 L 1192 442" fill="none" stroke="#38bdf8" stroke-width="2" marker-end="url(#aCyan)" />
+
+  <!-- ==================== STAGE 2B: CLINICAL iEEG TRACK ==================== -->
+  <rect x="26" y="532" width="1508" height="276" rx="13" fill="#0b1d22" stroke="#14b8a6" stroke-width="1.4" />
+  <text x="46" y="558" class="mono p-tag" fill="#2dd4bf">STAGE 2B · CLINICAL ECoG / 3D-sEEG TRACK (PRIVILEGED UNIVERSAL BRAIN → 0.0 ms CAUSAL DISTILLATION)</text>
+  <text x="46" y="581" class="sans p-title">第二阶段 B（临床 iEEG 轨道）：双环境协议隔离特权教师微调 × 辅音护盾因果知识蒸馏 × INT8 Q8 量化部署</text>
+
+  <!-- Left Upper: Offline Privileged Teacher -->
+  <rect x="46" y="598" width="466" height="92" rx="9" fill="#1b1c30" stroke="#fbbf24" stroke-width="1.2" stroke-dasharray="6,3" />
+  <text x="62" y="620" class="sans st" fill="#fcd34d">离线特权教师 (.venv_ubm 隔离 · 仅 train 期存在)</text>
+  <text x="62" y="641" class="sans tx">• Meta Universal Brain (11.3 万小时预训练, 500 ms 双向块)</text>
+  <text x="62" y="661" class="sans tx">• 顶层 50% 零初始化 Rank-16 LoRA (LP-FT) + 时空上采样桥</text>
+  <text x="62" y="680" class="mono sm">  按无神谕 val 指标选优，仅在 train 试次导出 50 Hz 软靶标</text>
+
+  <!-- Left Lower: Ground Truth & Mel Viterbi -->
+  <rect x="46" y="702" width="466" height="90" rx="9" fill="#10282e" stroke="#2dd4bf" stroke-width="1.1" />
+  <text x="62" y="724" class="sans st" fill="#5eead4">顺时序硬标签与仅 train 声学强制对齐</text>
+  <text x="62" y="745" class="sans tx">• 零跨行 2D 物理双极 High-Gamma + LMP + 荷兰语/英语词典 G2P</text>
+  <text x="62" y="765" class="sans tx">• 含录音队列：仅在 train 集执行冻结梅尔 Viterbi 音素边界对齐</text>
+  <text x="62" y="783" class="mono sm">  (val / test 零触碰；跨脑迁移强制锁死 zero_target_val_leakage)</text>
+
+  <!-- Center: Causal Student KD Loss -->
+  <rect x="544" y="598" width="520" height="194" rx="10" fill="#112b30" stroke="#2dd4bf" stroke-width="1.4" />
+  <text x="560" y="623" class="sans st" fill="#5eead4">在线 0.0 ms 因果学生混合蒸馏 (CausalDistilledIEEGStudent · MIT)</text>
+  <line x1="560" y1="634" x2="1048" y2="634" stroke="#1e4950" stroke-width="1" />
+  <text x="560" y="656" class="sans tx">• 硬标签监督：12.5 Hz CTC + 50 Hz 帧交叉熵 (边界 2.2×) + 3D 韵律</text>
+  <text x="560" y="678" class="sans tx">• A0 帧级蒸馏：T²·KL(z_T/T ‖ z_S/T) + 384D 运动音素潜空间余弦对齐</text>
+  <text x="560" y="700" class="sans tx">• A1 辅音护盾块蒸馏 (无录音短音节 / 少样本开放词表)：</text>
+  <text x="560" y="720" class="mono sm">  shield_active_consonants=True 护盾 + τ=0.50 教师先验去偏</text>
+  <text x="560" y="742" class="sans tx">• A3 光谱通量辅助头：仅训练期附加 Mel+ΔMel 头 (推理期 100% 剥离)</text>
+  <rect x="560" y="754" width="488" height="28" rx="6" fill="#08191d" stroke="#14b8a6" stroke-width="1" />
+  <text x="804" y="772" text-anchor="middle" class="mono code" fill="#6ee7b7">并行训练 2 层因果 GRU-CTC 强基线 · 5 Seeds × 10k 置换检验</text>
+
+  <!-- Right: Q8 Export & Connection to Stage 1 -->
+  <rect x="1096" y="598" width="400" height="194" rx="10" fill="#142436" stroke="#34d399" stroke-width="1.4" />
+  <text x="1112" y="623" class="sans st" fill="#6ee7b7">WASM-Safe INT8 Q8 量化与冻结声学直连</text>
+  <line x1="1112" y1="634" x2="1480" y2="634" stroke="#213d4f" stroke-width="1" />
+  <text x="1112" y="656" class="sans tx">• 推理期 100% 卸载 Universal Brain 教师环境</text>
+  <text x="1112" y="678" class="sans tx">• MatMul/Gemm 动态 QInt8 量化 (1D Conv 保持 FP32)</text>
+  <text x="1112" y="700" class="mono code" fill="#5eead4">  52.6 → 14.5 MB (3.61×) · 1-Core CPU 0.65–0.70 ms</text>
+  <text x="1112" y="722" class="sans tx">• 45D SAPPI 零重训直驱 Stage 1 冻结 2-Step MeanFlow</text>
+  <rect x="1112" y="738" width="368" height="42" rx="7" fill="#091824" stroke="#34d399" stroke-width="1" />
+  <text x="1296" y="757" text-anchor="middle" class="mono code" fill="#a7f3d0">本地单核 ONNX &amp; 浏览器 WASM SIMD 实时合成</text>
+  <text x="1296" y="773" text-anchor="middle" class="mono sm">TYTYZhu/NeuroFlow-Voice-v5-Clinical-iEEG</text>
+
+  <!-- Arrows Stage 2B -->
+  <path d="M 512 644 L 542 665" fill="none" stroke="#fbbf24" stroke-width="2" stroke-dasharray="5,3" marker-end="url(#aAmb)" />
+  <path d="M 512 747 L 542 725" fill="none" stroke="#2dd4bf" stroke-width="2" marker-end="url(#aTeal)" />
+  <path d="M 1064 695 L 1094 695" fill="none" stroke="#2dd4bf" stroke-width="2.2" marker-end="url(#aTeal)" />
+
+  <!-- Outer Right Margin Frozen Prior Reuse Bus -->
+  <path d="M 1514 235 L 1522 235 L 1522 695 L 1498 695" fill="none" stroke="#c084fc" stroke-width="2" stroke-dasharray="6,4" marker-end="url(#aPurp)" />
+  <path d="M 1522 442 L 1498 442" fill="none" stroke="#c084fc" stroke-width="2" stroke-dasharray="6,4" marker-end="url(#aPurp)" />
+</svg>

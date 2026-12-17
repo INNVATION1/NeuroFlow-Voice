@@ -1,0 +1,221 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1560 660" width="1560" height="660" role="img" aria-label="NeuroFlow-Voice v5.1.1 Empirical Benchmarks and Spatial Scaling Law">
+  <defs>
+    <linearGradient id="bgB" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#090e1a" />
+      <stop offset="60%" stop-color="#0f172a" />
+      <stop offset="100%" stop-color="#13182e" />
+    </linearGradient>
+    <linearGradient id="barBlue" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#0284c7" />
+      <stop offset="100%" stop-color="#38bdf8" />
+    </linearGradient>
+    <linearGradient id="barPurple" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#7c3aed" />
+      <stop offset="100%" stop-color="#c084fc" />
+    </linearGradient>
+    <linearGradient id="barTeal" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#2dd4bf" />
+      <stop offset="100%" stop-color="#0d9488" />
+    </linearGradient>
+    <linearGradient id="barAmber" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fbbf24" />
+      <stop offset="100%" stop-color="#d97706" />
+    </linearGradient>
+    <linearGradient id="barSlate" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#64748b" />
+      <stop offset="100%" stop-color="#475569" />
+    </linearGradient>
+    <pattern id="gridB" width="28" height="28" patternUnits="userSpaceOnUse">
+      <path d="M 28 0 L 0 0 0 28" fill="none" stroke="#1e293b" stroke-width="0.7" opacity="0.5" />
+    </pattern>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+      .h1 { font-size: 22.5px; font-weight: 700; fill: #f8fafc; }
+      .sub { font-size: 12.5px; fill: #94a3b8; }
+      .pt { font-size: 15px; font-weight: 700; fill: #f1f5f9; }
+      .ps { font-size: 11.2px; fill: #94a3b8; }
+      .lbl { font-size: 12px; fill: #e2e8f0; font-weight: 600; }
+      .val { font-size: 11.5px; font-weight: 700; }
+      .ax { font-size: 10.8px; fill: #94a3b8; }
+    </style>
+  </defs>
+
+  <rect width="1560" height="660" rx="16" fill="url(#bgB)" />
+  <rect width="1560" height="660" rx="16" fill="url(#gridB)" />
+
+  <!-- Header -->
+  <rect x="26" y="20" width="1508" height="72" rx="12" fill="#131c36" stroke="#334155" stroke-width="1.3" />
+  <text x="48" y="50" class="sans h1">NeuroFlow-Voice (v5.1.1) · 核心实测性能总览与空间稀疏化交叉定律</text>
+  <text x="48" y="74" class="sans sub">全部临床 iEEG 指标均经 5 随机种子 (42, 2026, 7, 1337, 99) × 10,000 次自助法 95% CI × 10,000 次配对置换检验核验</text>
+
+  <!-- ==================== PANEL A: INTRACORTICAL CONTINUOUS SPEECH ==================== -->
+  <rect x="26" y="108" width="472" height="456" rx="13" fill="#0c1426" stroke="#334155" stroke-width="1.3" />
+  <text x="46" y="138" class="sans pt">A. 微电极连续开放句解码与合成 (T15)</text>
+  <text x="46" y="158" class="sans ps">错误率越低越好 (↓) · 160 人 2-Step MeanFlow (noise_scale = 0.15)</text>
+  <line x1="46" y1="170" x2="478" y2="170" stroke="#1e293b" stroke-width="1" />
+
+  <!-- Scale 0% to 50%: x=54 to x=434 (380 px = 50% -> 7.6 px per %) -->
+  <!-- Item 1: Mode S2 Text WER 6.03% -->
+  <text x="54" y="198" class="sans lbl">Mode S2 流式提交文本 (Committed Text WER)</text>
+  <rect x="54" y="206" width="380" height="22" rx="5" fill="#162038" />
+  <rect x="54" y="206" width="46" height="22" rx="5" fill="url(#barBlue)" />
+  <text x="108" y="222" class="mono val" fill="#7dd3fc">6.03%</text>
+
+  <!-- Item 2: Held-out Day195 25-utt Calib PER 8.51% -->
+  <text x="54" y="254" class="sans lbl">未见留出日 25 句 (13.0 s) 极速校准 (Raw PER)</text>
+  <rect x="54" y="262" width="380" height="22" rx="5" fill="#162038" />
+  <rect x="54" y="262" width="65" height="22" rx="5" fill="url(#barBlue)" />
+  <text x="127" y="278" class="mono val" fill="#7dd3fc">8.51%  (B2V25 全测集 9.71%)</text>
+
+  <!-- Item 3: Mode S2 Female 2-Step Whisper WER 9.98% -->
+  <text x="54" y="310" class="sans lbl">Mode S2 真人女声端到端合成 (Whisper WER)</text>
+  <rect x="54" y="318" width="380" height="22" rx="5" fill="#162038" />
+  <rect x="54" y="318" width="76" height="22" rx="5" fill="url(#barPurple)" />
+  <text x="138" y="334" class="mono val" fill="#e9d5ff">9.98%  (突破 &lt;10% 语音词错率)</text>
+
+  <!-- Item 4: Prior 160-spk Whisper WER 13.10% -->
+  <text x="54" y="366" class="sans lbl">冻结 100h 声学底座跨说话人盲测 (Whisper WER)</text>
+  <rect x="54" y="374" width="380" height="22" rx="5" fill="#162038" />
+  <rect x="54" y="374" width="100" height="22" rx="5" fill="url(#barPurple)" />
+  <text x="162" y="390" class="mono val" fill="#d8b4fe">13.10%  (男声 S2 端到端 14.71%)</text>
+
+  <!-- Item 5: Mode S1-Dense LM-Free 40.68% -->
+  <text x="54" y="422" class="sans lbl">Mode S1-Dense 零 LM 帧同步语音 (33.62 ms E2E)</text>
+  <rect x="54" y="430" width="380" height="22" rx="5" fill="#162038" />
+  <rect x="54" y="430" width="309" height="22" rx="5" fill="#0ea5e9" opacity="0.85" />
+  <text x="64" y="446" class="mono val" fill="#f8fafc">40.68% Whisper WER (零词等 · 零语言模型)</text>
+
+  <rect x="46" y="472" width="432" height="74" rx="9" fill="#111c33" stroke="#2563eb" stroke-width="1" />
+  <text x="62" y="495" class="mono val" fill="#93c5fd">双时钟延迟与纵向漂移鲁棒性：</text>
+  <text x="62" y="515" class="sans ps">• Mode S1-Dense 端到端闭环 P50 = 33.62 ms  |  Mode S2 词提交 ~149 ms</text>
+  <text x="62" y="534" class="sans ps">• 2025 慢性漂移 5 个月：0-shot PER 直降 17.49 pp，50 句校准最低 32.67%</text>
+
+  <!-- ==================== PANEL B: CLINICAL ECoG 5-SEED DIVISION OF LABOR ==================== -->
+  <rect x="518" y="108" width="504" height="456" rx="13" fill="#0c1426" stroke="#334155" stroke-width="1.3" />
+  <text x="538" y="138" class="sans pt">B. 临床 ECoG 5-Seed 架构分工对比 (Raw PER ↓)</text>
+  <text x="538" y="158" class="sans ps">稠密闭集优选 GRU-CTC  vs.  少样本开放词表优选 UBM 因果蒸馏</text>
+  <line x1="538" y1="170" x2="1002" y2="170" stroke="#1e293b" stroke-width="1" />
+
+  <!-- Legend -->
+  <rect x="542" y="182" width="12" height="12" rx="3" fill="url(#barSlate)" />
+  <text x="560" y="192" class="sans ax">From-Scratch TFM</text>
+  <rect x="682" y="182" width="12" height="12" rx="3" fill="url(#barAmber)" />
+  <text x="700" y="192" class="sans ax">2-Layer GRU-CTC (无 UBM)</text>
+  <rect x="862" y="182" width="12" height="12" rx="3" fill="url(#barTeal)" />
+  <text x="880" y="192" class="sans ax">UBM-Distilled v5.1.1</text>
+
+  <!-- Chart Area: y=440 is 0%, y=220 is 110% (220 px = 110% -> 2.0 px per %) -->
+  <line x1="566" y1="440" x2="994" y2="440" stroke="#475569" stroke-width="1.2" />
+  <line x1="566" y1="340" x2="994" y2="340" stroke="#1e293b" stroke-width="1" stroke-dasharray="4,4" />
+  <line x1="566" y1="240" x2="994" y2="240" stroke="#1e293b" stroke-width="1" stroke-dasharray="4,4" />
+  <text x="558" y="444" text-anchor="end" class="mono ax">0%</text>
+  <text x="558" y="344" text-anchor="end" class="mono ax">50%</text>
+  <text x="558" y="244" text-anchor="end" class="mono ax">100%</text>
+
+  <!-- Group 1: Angrick 50words (128-ch 4mm closed-set) -->
+  <!-- Scratch 78.4% (h=157, y=283), GRU 54.1% (h=108, y=332), UBM A0 69.6% (h=139, y=301) -->
+  <rect x="590" y="283" width="32" height="157" rx="4" fill="url(#barSlate)" />
+  <text x="606" y="276" text-anchor="middle" class="mono ax">78.4</text>
+  <rect x="626" y="332" width="32" height="108" rx="4" fill="url(#barAmber)" />
+  <text x="642" y="324" text-anchor="middle" class="mono val" fill="#fcd34d">54.1★</text>
+  <rect x="662" y="301" width="32" height="139" rx="4" fill="url(#barTeal)" />
+  <text x="678" y="294" text-anchor="middle" class="mono val" fill="#5eead4">69.6</text>
+  <text x="642" y="460" text-anchor="middle" class="sans lbl">Angrick 50words</text>
+  <text x="642" y="476" text-anchor="middle" class="sans ax">128-ch 稠密闭集</text>
+
+  <!-- Group 2: Bouchard EC2 (256-ch 4mm CV syllables) -->
+  <!-- Scratch 75.0% (h=150, y=290), GRU 51.6% (h=103, y=337), UBM A1 55.3% (h=111, y=329) -->
+  <rect x="734" y="290" width="32" height="150" rx="4" fill="url(#barSlate)" />
+  <text x="750" y="283" text-anchor="middle" class="mono ax">75.0</text>
+  <rect x="770" y="337" width="32" height="103" rx="4" fill="url(#barAmber)" />
+  <text x="786" y="329" text-anchor="middle" class="mono val" fill="#fcd34d">51.6★</text>
+  <rect x="806" y="329" width="32" height="111" rx="4" fill="url(#barTeal)" />
+  <text x="822" y="321" text-anchor="middle" class="mono val" fill="#5eead4">55.3</text>
+  <text x="786" y="460" text-anchor="middle" class="sans lbl">Bouchard EC2</text>
+  <text x="786" y="476" text-anchor="middle" class="sans ax">256-ch 焦点音节</text>
+
+  <!-- Group 3: Angrick NGSLS (~700w few-shot open-vocab) -->
+  <rect x="872" y="239" width="30" height="201" rx="4" fill="url(#barSlate)" />
+  <text x="887" y="231" text-anchor="middle" class="mono ax">100.6</text>
+  <rect x="912" y="236" width="30" height="204" rx="4" fill="url(#barAmber)" opacity="0.75" />
+  <text x="927" y="218" text-anchor="middle" class="mono ax" fill="#fcd34d">101.8</text>
+  <rect x="952" y="259" width="30" height="181" rx="4" fill="url(#barTeal)" stroke="#5eead4" stroke-width="1.2" />
+  <text x="966" y="251" text-anchor="middle" class="mono val" fill="#5eead4">90.3★</text>
+  <text x="930" y="460" text-anchor="middle" class="sans lbl">Angrick NGSLS</text>
+  <text x="930" y="476" text-anchor="middle" class="sans ax">~700 词少样本开放集</text>
+
+  <rect x="538" y="492" width="464" height="54" rx="9" fill="#0f2329" stroke="#14b8a6" stroke-width="1" />
+  <text x="552" y="513" class="sans ps">• 固定 4 mm 稠密闭集：2 层 GRU-CTC 凭循环归纳偏置夺冠 (WER 35.53%)</text>
+  <text x="552" y="532" class="sans ps">• 少样本开放词表 NGSLS：UBM A1 同时击败 Scratch (-10.3 pp) 与 GRU (-11.5 pp, p=1e-4)</text>
+
+  <!-- ==================== PANEL C: 4/8/12 mm SPATIAL PITCH CROSSOVER ==================== -->
+  <rect x="1042" y="108" width="492" height="456" rx="13" fill="#0c1426" stroke="#334155" stroke-width="1.3" />
+  <text x="1062" y="138" class="sans pt">C. 4 / 8 / 12 mm 电极间距交叉定律 (5 Seeds)</text>
+  <text x="1062" y="158" class="sans ps">真 500 Hz 重提 2D 双极 (Angrick 50words: 128 → 32 → 18 导)</text>
+  <line x1="1062" y1="170" x2="1514" y2="170" stroke="#1e293b" stroke-width="1" />
+
+  <!-- Line chart coords:
+       y range: 50% at y=430, 120% at y=220 -> 70% = 210 px -> 3.0 px per %
+       y(p) = 430 - (p - 50) * 3.0
+       x1 (4 mm / 128 ch) = 1140
+       x2 (8 mm / 32 ch)  = 1300
+       x3 (12 mm / 18 ch) = 1460
+       Scratch: 81.81% (y=334.6), 97.88% (y=286.4), 116.41% (y=230.8)
+       GRU-CTC: 54.07% (y=417.8), 81.27% (y=336.2), 89.41% (y=311.8) [cal 88.08%]
+       UBM v5.1.1: 72.47% (y=362.6), 90.10% (y=309.7), 88.57% (y=314.3) [cal 85.65% -> y=323.0]
+  -->
+  <line x1="1100" y1="430" x2="1496" y2="430" stroke="#475569" stroke-width="1.2" />
+  <line x1="1100" y1="355" x2="1496" y2="355" stroke="#1e293b" stroke-width="1" stroke-dasharray="4,4" />
+  <line x1="1100" y1="280" x2="1496" y2="280" stroke="#1e293b" stroke-width="1" stroke-dasharray="4,4" />
+  <line x1="1100" y1="220" x2="1496" y2="220" stroke="#1e293b" stroke-width="1" stroke-dasharray="4,4" />
+  <text x="1092" y="434" text-anchor="end" class="mono ax">50%</text>
+  <text x="1092" y="359" text-anchor="end" class="mono ax">75%</text>
+  <text x="1092" y="284" text-anchor="end" class="mono ax">100%</text>
+  <text x="1092" y="224" text-anchor="end" class="mono ax">120%</text>
+
+  <!-- Scratch Curve -->
+  <polyline points="1140,334.6 1300,286.4 1460,230.8" fill="none" stroke="#94a3b8" stroke-width="2.4" stroke-dasharray="6,4" />
+  <circle cx="1140" cy="334.6" r="5" fill="#94a3b8" />
+  <circle cx="1300" cy="286.4" r="5" fill="#94a3b8" />
+  <circle cx="1460" cy="230.8" r="5" fill="#94a3b8" />
+  <text x="1140" y="322" text-anchor="middle" class="mono ax">81.8%</text>
+  <text x="1300" y="274" text-anchor="middle" class="mono ax">97.9%</text>
+  <text x="1456" y="216" text-anchor="middle" class="mono val" fill="#cbd5e1">Scratch 116.4%</text>
+
+  <!-- GRU-CTC Curve -->
+  <polyline points="1140,417.8 1300,336.2 1460,311.8" fill="none" stroke="#fbbf24" stroke-width="2.8" />
+  <circle cx="1140" cy="417.8" r="5.5" fill="#fbbf24" />
+  <circle cx="1300" cy="336.2" r="5.5" fill="#fbbf24" />
+  <circle cx="1460" cy="311.8" r="5.5" fill="#fbbf24" />
+  <text x="1156" y="424" class="mono val" fill="#fcd34d">GRU 54.1%</text>
+  <text x="1300" y="356" text-anchor="middle" class="mono val" fill="#fcd34d">81.3%</text>
+  <text x="1454" y="296" text-anchor="middle" class="mono ax" fill="#fcd34d">GRU 89.4%</text>
+
+  <!-- UBM Curve -->
+  <polyline points="1140,362.6 1300,309.7 1460,314.3" fill="none" stroke="#2dd4bf" stroke-width="3.2" />
+  <circle cx="1140" cy="362.6" r="6" fill="#2dd4bf" />
+  <circle cx="1300" cy="309.7" r="6" fill="#2dd4bf" />
+  <circle cx="1460" cy="314.3" r="7" fill="#14b8a6" stroke="#a7f3d0" stroke-width="2" />
+  <text x="1140" y="350" text-anchor="middle" class="mono val" fill="#5eead4">UBM 72.5%</text>
+  <text x="1316" y="304" class="mono val" fill="#5eead4">90.1%</text>
+  <text x="1440" y="338" text-anchor="middle" class="mono val" fill="#5eead4">UBM 88.6% ★</text>
+  <text x="1440" y="353" text-anchor="middle" class="mono ax" fill="#6ee7b7">(cal 85.7% · +27.8 pp)</text>
+
+  <!-- X-axis ticks -->
+  <text x="1140" y="454" text-anchor="middle" class="sans lbl">4 mm</text>
+  <text x="1140" y="470" text-anchor="middle" class="mono ax">128 导</text>
+  <text x="1300" y="454" text-anchor="middle" class="sans lbl">8 mm</text>
+  <text x="1300" y="470" text-anchor="middle" class="mono ax">32 导</text>
+  <text x="1460" y="454" text-anchor="middle" class="sans lbl">12 mm</text>
+  <text x="1460" y="470" text-anchor="middle" class="mono ax">18 导宏电极</text>
+
+  <rect x="1062" y="492" width="452" height="54" rx="9" fill="#0f2329" stroke="#14b8a6" stroke-width="1" />
+  <text x="1076" y="513" class="sans ps">• 电极削减 85.9% 至 12 mm (18 导) 时，UBM 较 Scratch 补偿 +27.84 pp (p=1e-4)</text>
+  <text x="1076" y="532" class="sans ps">• 并在临床标准宏电极间距 12 mm 处正式追平并反超 GRU-CTC (cal 85.65% vs 88.08%)</text>
+
+  <!-- ==================== BOTTOM DEPLOYMENT & QUANTIZATION BAR ==================== -->
+  <rect x="26" y="580" width="1508" height="60" rx="12" fill="#101c2e" stroke="#34d399" stroke-width="1.3" />
+  <text x="48" y="606" class="mono val" fill="#6ee7b7">EDGE DEPLOYMENT &amp; INT8 Q8 AUDIT (4/4 CLINICAL WINNERS)</text>
+  <text x="48" y="626" class="sans ps">模型体积: 52.6 → 14.54–14.59 MB (3.61×)   |   单核 CPU P50: 0.65–0.70 ms (M-series) / 4.59–5.71 ms (Xeon)   |   未来泄露: 0.000000   |   val-校准 ΔCalPER: 50w +0.12 / EC2 +0.13 pp   |   纯浏览器 WASM SIMD</text>
+</svg>
