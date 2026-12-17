@@ -1,4 +1,4 @@
-# NeuroFlow-Voice `v5.1` 临床脑电专项突破技术白皮书：时空解耦混合蒸馏 × 15 脑 `3D-MNI` 跨模态预训练 × `4/8/12 mm` 空间分辨率标度律 × 浏览器 `INT8 Q8` 零成本实时语音假体
+# NeuroFlow-Voice `v5.1.1` 临床脑电专项方法学加固与 5-Seed 全矩阵审计白皮书：真 2D 物理双极 × 因果 `GRU-CTC` 归因对照 × 去神谕盲测边界 × 15 脑零泄露跨被试坍缩诊断 × `4/8/12 mm` 空间标度律
 
 > **相关文档与开源资产索引**：
 > * 架构数学规范：[00_Architecture_Spec.md](./00_Architecture_Spec.md)
@@ -8,255 +8,189 @@
 > * 🌐 **零成本三模态浏览器实时体验空间（Utah 微电极 × CortiCom ALS `128-ch` ECoG × UCSF Bouchard `256-ch` ECoG）**：[TYTYZhu/NeuroFlow-Voice-v5-Demo](https://huggingface.co/spaces/TYTYZhu/NeuroFlow-Voice-v5-Demo)
 > * 🤗 **临床 `iEEG` 因果蒸馏权重与 `v5.1` Q8 Web 资产包**：[TYTYZhu/NeuroFlow-Voice-v5-Clinical-iEEG](https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v5-Clinical-iEEG)
 > * 🤗 **100% 永久冻结声学先验**：[TYTYZhu/NeuroFlow-Voice-v5](https://huggingface.co/TYTYZhu/NeuroFlow-Voice-v5)（`LibriTTS-R 100h`，160 位真人说话人 `2-Step MeanFlow`）
-> * ☁️ **Google Colab NVIDIA L4 一键复现编排脚本**：[`scripts/colab_run_v51_sprint.py`](https://github.com/INNVATION1/BCI-Research/blob/main/scripts/colab_run_v51_sprint.py)
+> * ☁️ **Google Colab NVIDIA L4 / A100 一键复现编排脚本**：[`scripts/colab_run_v51_sprint.py`](https://github.com/INNVATION1/BCI-Research/blob/main/scripts/colab_run_v51_sprint.py)
 
 ---
 
-## 一、立项背景、`v5.1` 四大工程问题与零泄露控制变量审计框架
+## 一、`v5.1.0 -> v5.1.1` 审稿级方法学重构总览（Plan B 七大漏洞闭环）
 
-### 1.1 从 `v5 × UBM (v1)` 暴露的四大结构性瓶颈出发
+在完成首轮 `v5.1.0` 单随机种子（`seed=42`）临床实验闭环后，我们以顶刊审稿人标准对整套信号处理、数据协议、评测指标、统计显著性与论文表述进行了逐行严苛审查，并锁定了 **7 项方法学与工程漏洞**。在 **`v5.1.1`（`protocol_version = "v5.1.1-plan-b"`）** 中，我们在代码、数据特征、统计检验与前端展示层完成了 **100% 闭环修复**，并在 **Google Colab `NVIDIA L4 (24 GB)` + `NVIDIA A100-SXM4-80GB`** 上执行了 **全量 5 随机种子（`seeds = [42, 2026, 7, 1337, 99]`）× `10,000` 次试次级自助法 `95% CI` × `10,000` 次配对置换检验 `p` 值** 的完整矩阵重跑：
 
-在首代临床颅内脑电主线（[09_V5_UniversalBrain_Clinical_iEEG_Report.md](./09_V5_UniversalBrain_Clinical_iEEG_Report.md)）中，我们将 Meta FAIR 的 `Universal Brain`（11.3 万小时多模态脑电预训练基座）蒸馏至 `0.0 ms` 零前瞻因果学生，并在 `Angrick 2025` `128-ch` ALS ECoG 与 `Bouchard 2013` `256-ch` vSMC ECoG 上验证了“因果学生反超非因果教师”的时空互补红利。但首代报告也诚实暴露了四个尚未解决的核心科学与工程问题：
-
-1. **教师-学生时间分辨率失配（`500 ms` 块窗 vs. `20 ms` 构音帧）**：`Universal Brain` 原生 `500 ms (2.0 Hz)` 块注意力将短促辅音爆发抹平为 `25` 帧平台；首代在 `20 ms` 逐帧直接施加 `KL` 蒸馏（`A0`），导致 `Bouchard GP31` 辅音-元音转换边界误差（`C->V MAE`）由从零训练的 `76.7 ms` 涂抹恶化至 `342.0 ms`。
-2. **构音障碍语料的粗糙均匀音素标签**：`Angrick 2025` 患者存在重度 ALS 构音障碍（语速缓慢、停顿不均），但首代仅按 `.vad` 起止窗做均匀音素切分，尚未利用随试次同步录制的 `100-bin Vocos Mel`（`mel_50`）与冻结 `v5` 声学音素判别器进行毫秒级强制对齐及连续频谱边缘监督。
-3. **跨模态群体规模与电极密度物理定律缺位**：首代跨脑实验仅覆盖 `Dutch-iBIDS` `8 -> 2` 位单模态 `3D-sEEG` 受试者，尚未将 **ECoG 与 `3D-sEEG` 跨模态合并至统一 `3D-MNI` 空间坐标基座**（15 脑队列），也未在严格控制变量下定量刻画临床物理电极间距 **`4 mm -> 8 mm -> 12 mm`** 的空间分辨率退化曲线与基础模型补偿幅度。
-4. **浏览器端侧零成本部署体积与延迟瓶颈**：首代 `FP32` 单核 CPU ONNX 学生体积达 **`50.13–50.17 MB`**、单步延迟 **`6.22–7.00 ms`**，尚未经动态 `INT8 Q8` 量化与全测试集数值/感知等价性审计。
-
-### 1.2 零泄露铁律、单变量可追溯架构与硬件执行基线
-
-为保证每一项优化的净收益（含负向或中性结果）具备 **100% 可追溯定量审计证据链**，`v5.1` 全部实验在单张 **Google Colab `NVIDIA L4 (24 GB VRAM)`** 上以统一随机种子 **`seed = 42`** 完整跑通（总耗时 **`11,711.68 s` ≈ `195.2 分钟`**，全程无任何 `--smoke` 近似，所有原始 JSON 均归档于 `outputs/v51_ubm_sprint/`），并强制锁定四条零泄露硬不变量：
-
-1. **教师软靶标 `100%` 仅限 `train` 切分**：[`ensure_ubm_teacher_targets`](./src/neuroflow/ubm_ieeg/v51_ablation_runner.py) 在加载 `.venv_ubm` 导出的 `train_teacher_targets.npz` 时执行硬断言，确保 `0` 条 `val / test / drift` 试次 ID 渗入蒸馏字典；训练期 `val` 早停评估强制锁定 `kd_kl_weight = 0.0, feat_cos_weight = 0.0, boundary_ce_boost = 1.0`。
-2. **声学 `Mel-Viterbi` 强制对齐 `100%` 仅修改 `train_trials`**：[`refine_train_suite_with_mel_viterbi`](./src/neuroflow/ubm_ieeg/mel_forced_align.py) 经 `_assert_zero_val_test_mutation` 逐试次位级校验，确保 `val_trials` 与 `test_trials` 帧标签纹丝不动，保证与 `v1 (A0)` 的评测 `100%` 公平同口径。
-3. **训练期辅助头零推理开销**：`mel_aux_head` 与 `teacher_proj` 仅在 `forward_batch` 中运行，`100%` 排除出 `forward_step` 与静态 ONNX 导出图 `_FixedWindowStudentONNXWrapper`，实测 `+50.0` 未来扰动下 PyTorch / FP32 ONNX / INT8 Q8 ONNX 三端均满足 `max_future_leak_abs == 0.0`。
-4. **严格纯 `val` 选型（`0.0` `test` 窥探）**：所有消融阶梯（`A0 -> A1 -> A2 -> A3`）与贪心锚点晋升完全由验证集复合指标 $\text{Score}_{\text{val}} = \text{PER}_{\text{val}} + \text{MAE}_{\text{CV,val}} / 400.0$ 决定，测试集仅在选型锁定后做一次性盲测记录。
+| # | `v5.1.0` 审稿暴露的方法学漏洞 | `v5.1.1 (Plan B)` 代码与实验闭环修复 | 单元测试与审计保障 |
+| :---: | :--- | :--- | :--- |
+| **1** | **1D 行尾跨折伪双极 + 伪间距下采样**：原 `build_seeg_bipolar_pairs` 对 2D ECoG 网格按 1D 编号相邻差分，在 `8×8` / `16×16` 行尾产生 `28–60 mm` 跨行伪双极对；M2B `8/12 mm` 直接切片 `4 mm` 双极特征而非重提物理双极。 | 新增零跨行物理 2D 网格构造器 [`build_ecog_2d_grid_bipolar_pairs`](./src/neuroflow/dsp/causal_dsp.py)（`Angrick 2×8×8` 与 `Bouchard 16×16` 全线零跨行），M2B 改从原始 **`500 Hz` 单极电位**按步长重提真实 `8 mm` / `12 mm` 物理相邻双极并仅在 `train` 拟合 `TrainSplitScaler`。 | `test_f14_v511_hardening_and_stats.py` 硬断言零跨行与 `max_future_leak == 0.0` |
+| **2** | **英语 G2P 错标荷兰语 + 失实“统一 `3D-MNI`”表述**：`Dutch-iBIDS` 10 人 `3D-sEEG` 曾借用英语规则映射荷兰语词；文档将异构模板/表面/AC-PC 坐标统称为“统一 `3D-MNI`”。 | 实现专用荷兰语词典音素映射 [`dutch_word_to_b2t_phonemes`](./src/neuroflow/ubm_ieeg/datasets_ieeg.py) 并重建 10 脑 `ubm_dutch10_v5` + 重训 8 位 Held-In Dutch UBM 教师；全仓报告与 WASM UI 诚实标注三大原生坐标系：`planar_2x8x8_cortical_template_mm`、`nwb_cortical_surface_mm` / `planar_16x16_cortical_template_mm` 与 `subject_native_acpc_mm`。 | `suite_manifest.json` 显式持久化 `coordinate_space` 与 `bipolar_topology` |
+| **3** | **缺少非 UBM 强基线与双因子归因对照**：`v5.1.0` 仅拿 UBM 蒸馏与同架构从零训练 Transformer 对比，未检验标准循环神经解码器，亦未将 `Mel-Viterbi` 从 `UBM KD` 中解耦。 | 在 M1 与 M2B 全量引入 **2 层因果 `GRU-CTC` 零 UBM 强基线**（[`CausalGRUCTCIeegBaseline`](./src/neuroflow/ubm_ieeg/causal_gru_baseline.py)，`~1.1M` 参数）以及双因子对照 **`From-Scratch + Mel-Viterbi`（无 UBM）** 与 **`A0 + Mel-Viterbi`（无 A1）**。 | 5-seed 同协议配对置换检验 `p_vs_scratch` 与 `p_vs_gru` |
+| **4** | **`C->V` 边界神谕泄露 + `M2A` 目标 `val` 选步泄露**：原 `cv_boundary_mae_ms` 使用了真值 `(c_id, v_id)` 索引；原 M2A `0-shot / 10-shot / 25-shot` 在目标脑 `val` 上挑早停与 `ins_bonus`。 | 新增严格无真值标签的盲测转换边界误差 **`blind_cv_boundary_mae_ms`**（`estimate_blind_cv_boundary_50hz`）并设为主指标；M2A 强制锁死 **`zero_target_val_leakage_verified = true`**（`0-shot` 接触 `0` 条目标试次，`10/25-shot` 仅在 `cal_slice` 内部校准）。 | `test_f14` 验证置换/零泄露断言 |
+| **5** | **缺乏预测坍缩诊断与 `blank_bias` 校验**：小样本/短音节下单一多数类输出可能掩盖于 `~80% PER` 之下，且贪心 CTC 对 `blank` 阈值漂移敏感。 | 全阶段输出 [`compute_prediction_diversity_diagnostics`](./src/neuroflow/ubm_ieeg/v51_stats_and_diagnostics.py)（`unique_ctc_sequences`、`pred_phoneme_entropy_bits`、`top1_sequence_collapse_rate`、`majority_single_phoneme_baseline_per`）及仅在 `val` 标定的 **`blank_calibrated_per`**。 | 全量 JSON 与 WASM 抽屉显式标红 `COLLAPSED` 项 |
+| **6** | **`A1` 块蒸馏涂抹短辅音与元音先验偏置**：`v5.1.0` `A1` 在无音频 `Bouchard EC2` 上回弹退化至 `200.4% PER`。 | 在 [`compute_causal_distillation_loss`](./src/neuroflow/ubm_ieeg/causal_distill_student.py) 启用 **`shield_active_consonants=True`**（保护全部短辅音帧免受块均值平滑）与 **`teacher_prior_debias_tau=0.50`**（对 500 ms 教师块 logits 执行类先验对数去偏）。 | `bouchard_EC2` 5-seed `A1` 逆转击败 `A0` `-7.25 pp`（`p = 0.0001`） |
+| **7** | **单种子（`seed=42`）报告缺乏方差、置信区间与显著性检验**：单种子极易被单个离群训练轨迹误导（实测 `seed=42` 在多个队列确为显著离群点！）。 | 全部 Stage M1 / M2A / M2B 升级为 **5 随机种子（`42, 2026, 7, 1337, 99`）**，输出 `mean ± std`、`10,000` 次自助法 **`95% CI`** 与 `10,000` 次双侧配对置换检验 **`p` 值**。 | 所有主表与 WASM 审计清单同步展示 `mean ± std`、`95% CI` 与 `p` |
 
 ```mermaid
 flowchart LR
-    A["15 脑临床 iEEG + 3D MNI 坐标"] --> B["M1: 控制变量累积消融 (A0 -> A1 -> A2 -> A3)"]
-    B --> C["M2A: 12 Held-In -> 3 未见 Held-Out 跨模态联合预训练"]
-    B --> D["M2B: 4/8/12 mm 物理电极间距标度律"]
-    B --> E["M3: FP32 -> INT8 Q8 单核 CPU 等价性审计"]
-    E --> F["onnx_web/ 零成本浏览器 WASM 三模态实时空间"]
+    A["15 脑原生坐标临床 iEEG<br/>(2D 无跨行双极 + 荷兰语词典 G2P)"] --> B["M1: 5-Seed 累积消融 + 3 归因对照<br/>(GRU-CTC / Scratch+Viterbi / A0+Viterbi)"]
+    B --> C["M2A: 12->3 零目标 val 泄露迁移<br/>(含坍缩熵/Top-1 诊断 + NGSLS 共训)"]
+    B --> D["M2B: 真 500Hz 重提 4/8/12mm 标度律<br/>(GRU-CTC vs Scratch vs UBM x 5-Seed)"]
+    B --> E["M3: FP32 -> INT8 Q8 1-Core CPU 审计<br/>(零泄露 0.0 + val 校准 blank_bias)"]
 ```
 
-| `v5.1` 新增 / 升级核心模块 | 工程职责与测试覆盖 |
-| :--- | :--- |
-| [`causal_distill_student.py`](./src/neuroflow/ubm_ieeg/causal_distill_student.py) | 扩展 `CausalStudentConfig(use_mel_aux_head)`、`DistillationLossWeights`（支持 `kd_mode="block_marginal"` 转换区解耦混合 KD：`kd_frame_anchor=0.65`, `kd_transition_radius=3`, `boundary_ce_boost=2.2`, 移位不变 $L_\beta$ power-mean 块池化 + `mel_aux / mel_flux / mel_perceptual`）与 `StatefulONNXCausalIEEGStudent.from_onnx_path`。 |
-| [`mel_forced_align.py`](./src/neuroflow/ubm_ieeg/mel_forced_align.py) | 实现基于冻结 `v5` `MelPhonemeIntelligibilityHead` 的单调 HMM-Viterbi 强制对齐（`align_trial_mel_phonemes_viterbi` / `refine_train_suite_with_mel_viterbi`）与 WASM 兼容动态 `INT8 Q8` 量化器（`quantize_student_onnx_int8`，仅量化 `MatMul/Gemm` 权重，保留 1D 卷积干路为 FP32）。 |
-| [`datasets_ieeg.py`](./src/neuroflow/ubm_ieeg/datasets_ieeg.py) | 修复 OSF 增量任务哨兵、新增 `Angrick 2025 SyllableRepetition` 套件（`480 train` 试次）、完整支持 `Bouchard 2013` 四受试者（`EC2 / EC9 / GP31 / GP33`），并实现零泄露 2D 物理网格步长抽样器 `subsample_ieeg_suite_spatial_pitch(suite, grid_stride)`。 |
-| [`v51_ablation_runner.py`](./src/neuroflow/ubm_ieeg/v51_ablation_runner.py) & [`scripts/run_v51_sprint.py`](./scripts/run_v51_sprint.py) | 统一编排 `M1 / M2A / M2B / M3` 四阶段实验、贪心 `val` 门控累积链、带 `config_signature` 校验的单实验 JSON/Checkpoint 断点续训，并输出统一审计总表 `v51_master_audit_report.json`。 |
-| [`scripts/export_v51_wasm_web_bundle.py`](./scripts/export_v51_wasm_web_bundle.py) & [`hf_space_wasm_demo/`](./hf_space_wasm_demo/README.md) | 打包 `angrick_50words_student_q8.onnx`、`bouchard_EC2_student_q8.onnx`、`From-Scratch` 对照权重、未见测试试次 `.f16.bin` 与 `v51_web_manifest.json`，驱动 50 FPS 交互式 3D MNI 电极热力图与零服务器成本 WASM 实时推理。 |
+---
+
+## 二、阶段 M1：5-Seed 全矩阵累积消融与三大归因对照（`m1_ablation_report.json`）
+
+Stage M1 在单张 **Google Colab `NVIDIA L4 (24 GB VRAM)`** 上完成全部 4 大临床队列 × 5 随机种子（合计 **95 个完整训练-评测 checkpoint**，全量同步归档至 Google Drive `neuroflow_v511_ubm_sprint/`）。全部验证门控严格依据 5-seed 均值无神谕复合指标 $\text{Score}_{\text{val}} = \text{PER}_{\text{val}} + \text{MAE}_{\text{blind-CV,val}} / 400.0$ 执行，`0.0` 测试集窥探。
+
+### 2.1 `Angrick 2025 50words`（`128-ch` 慢性 ALS ECoG · `planar_2x8x8_cortical_template_mm` · `378` 零跨行 2D 双极维 · `1,500 train / 200 val / 300 test`）
+
+| 模型 / 消融变体（5 Seeds: `42, 2026, 7, 1337, 99`） | `val PER` ↓ | `test Raw PER` ↓ (`95% CI`) | `val`-校准 `Cal PER` ↓ | `test Text WER` ↓ | `VAD AUROC` ↑ | 坍缩诊断 (`uniq / top1`) | `p` vs `Scratch` | `val` 门控结论 |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| **`From-Scratch Causal`** *(同架构无 UBM)* | `81.91 ± 5.69%` | `78.42 ± 3.42%` `[74.75, 82.25]` | `73.39 ± 2.56%` | `61.33 ± 3.70%` | `0.888` | `191 / 5.3%` *(OK)* | — | 参考锚点 |
+| **`CTRL: 2-Layer Causal GRU-CTC`** *(零 UBM 强基线)* | **`61.54 ± 4.72%`** | **`54.12 ± 4.72%`** `[51.42, 56.90]` | **`53.73 ± 5.36%`** | **`35.53 ± 4.77%`** | **`0.970`** | **`239 / 2.3%`** *(OK)* | **`0.0001`** | **固定稠密网格单脑最强架构** |
+| **`CTRL: Scratch + Mel-Viterbi`** *(无 UBM 归因对照)* | `75.11 ± 2.08%` | `73.86 ± 2.95%` `[71.39, 76.39]` | `72.77 ± 2.46%` | `69.93 ± 2.79%` | `0.886` | `110 / 7.0%` *(OK)* | `0.0011` | 解耦：纯 Viterbi 降 `PER -4.56 pp`，但升 `WER +8.60 pp` |
+| **`CTRL: A0 + Mel-Viterbi (无 A1)`** | `72.88 ± 1.26%` | `70.08 ± 2.05%` `[67.50, 72.65]` | `69.81 ± 1.77%` | `64.20 ± 5.25%` | `0.887` | `130 / 9.0%` *(OK)* | `0.0001` | 解耦：压窄种子方差至 `±2.05%` |
+| **`A0_v1_frame_kd`** *(UBM 帧级 KD · **`val` 胜出**)* | **`70.11 ± 2.57%`** | `69.62 ± 4.08%` `[66.26, 73.08]` | `68.16 ± 4.37%` | `57.20 ± 4.71%` | **`0.891`** | `199 / 3.3%` *(OK)* | **`0.0001`** | **★ `val` 门控胜出**（较 Scratch `-8.80 pp PER`, `WER -4.13 pp p=0.0022`；较 Scratch+Viterbi `-4.24 pp p=0.0007`） |
+| `A1_time_decoupled_block_kd` *(护盾+去偏块 KD)* | `73.35 ± 4.56%` | `70.57 ± 4.59%` `[67.22, 73.97]` | `68.71 ± 1.62%` | `58.27 ± 4.98%` | `0.888` | `199 / 3.7%` *(OK)* | `0.0001` | `REJECT` on `val`（`A1 vs A0 p=0.423` NS） |
+| `A2_plus_mel_viterbi_align` *(`<- A0`)* | `72.88 ± 1.26%` | `70.08 ± 2.05%` `[67.50, 72.65]` | `69.81 ± 1.77%` | `64.20 ± 5.25%` | `0.887` | `130 / 9.0%` *(OK)* | `0.0001` | `REJECT` on `val`（复用 `A0+Viterbi`） |
+| **`A3_plus_mel_flux_aux_head`** *(`<- A0`)* | `72.19 ± 2.32%` | **`67.55 ± 2.21%`** `[64.29, 70.79]` | **`67.92 ± 2.22%`** | **`56.47 ± 4.41%`** | `0.890` | `191 / 4.7%` *(OK)* | **`0.0001`** | `REJECT` on `val`，但为全部因果 Transformer 最低 `test PER / WER`（`-10.87 pp` vs Scratch） |
+
+* **端到端 `v5 100h 2-Step MeanFlow` 盲听合成评测（锁定 `val` 胜出者 `A0`）**：`Mode S1 MCD = 4.38 dB`（优于 `v5.1.0` `4.464 dB`），`Mode S2` 盲评 **`Whisper WER = 70.83%`**（较 `v5.1.0` `79.17%` 直降 **`-8.34 pp`**）、**`Wav2Vec2 WER = 83.33%`**（较 `v5.1.0` `87.50%` 降 **`-4.17 pp`**）。
+* **双因子归因核心结论**：在 `angrick_50words` 上，**UBM 蒸馏的净收益是真实且统计极显著的**：`A0`（`69.62%`）显著优于 `From-Scratch + Mel-Viterbi`（`73.86%`, **`-4.24 pp`, `p = 0.0007`**）且不牺牲词典 `WER`（`57.20%` vs `69.93%`, `p = 0.0001`）；同时，**在单患者固定稠密 `4 mm` 网格、有充足 `1,500` 条闭集训练样本的条件下，轻量 2 层因果 `GRU-CTC`（`54.12% PER / 35.53% WER`）显著优于 6 层坐标 Transformer（`p = 0.0001`）**——这是 `v5.1.0` 未曾揭示、但在 `v5.1.1` 中必须诚实置于首位的核心架构规律。
+
+### 2.2 三大无同步音频 `Mel` 队列的 5-Seed 实测对照（`Bouchard EC2 / GP31` 与 `Angrick NGSLS`）
+
+| 临床队列（原生坐标系 / 2D 拓扑 / 测试数） | 变体（5 Seeds） | `val Score` ↓ | `test Raw PER` ↓ (`95% CI`) | `Cal PER` ↓ | `test WER` ↓ | **`Blind C->V MAE`** ↓ | `VAD AUROC` ↑ | 统计显著性与门控 |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| **`bouchard_EC2`**<br>`nwb_cortical_surface_mm`<br>`256 -> 765` 2D 双极 · `378` test | `From-Scratch Causal` | `1.08 ± 0.35` | `75.00 ± 43.85%` `[72.91, 77.09]` | `75.00%` | `96.45%` | `77.4 ± 18.5 ms` | `0.864` | 单 seed 极易插入坍缩（`±43.85%`） |
+| | **`CTRL: GRU-CTC (0% UBM)`** | **`0.71 ± 0.02`** | **`51.59 ± 1.27%`** `[50.26, 52.96]` | **`51.85%`** | `93.70%` | **`43.9 ± 3.6 ms`** | **`0.994`** | `p = 0.0001` vs Scratch/UBM（稠密单脑最强） |
+| | `A0_v1_frame_kd` | `0.95 ± 0.06` | `62.51 ± 8.92%` `[61.06, 63.99]` | `62.51%` | `97.83%` | `80.0 ± 9.2 ms` | `0.891` | `ACCEPT`（较 Scratch `-12.49 pp`, `p = 0.0001`） |
+| | **`A1_time_decoupled_block_kd`** | **`0.95 ± 0.10`** | **`55.26 ± 10.52%`** `[53.86, 56.69]` | **`55.26%`** | **`92.75%`** | `81.0 ± 18.1 ms` | `0.884` | **★ `val` 胜出！`A1 vs A0 -7.25 pp PER` / `-5.08 pp WER` (`p = 0.0001`)** |
+| **`bouchard_GP31`**<br>`nwb_cortical_surface_mm`<br>`256 -> 765` 2D 双极 · `904` test | `From-Scratch Causal` | `0.99 ± 0.05` | `83.53 ± 6.07%` `[82.84, 84.24]` | `83.53%` | `98.01%` | `73.3 ± 12.0 ms` | `0.674` | 参考基线（`top1 = 59.1%`） |
+| | **`CTRL: GRU-CTC (0% UBM)`** | **`0.93 ± 0.01`** | **`79.57 ± 2.15%`** `[78.78, 80.35]` | **`79.57%`** | **`97.88%`** | **`52.5 ± 3.0 ms`** | **`0.991`** | `p = 0.0001` vs Scratch/UBM（稠密单脑最强） |
+| | `A0_v1_frame_kd` | `1.06 ± 0.03` | `87.78 ± 15.96%` `[86.80, 88.77]` | `87.78%` | `98.01%` | `107.2 ± 23.5 ms` | `0.799` | `seed=42` 离群 `116.3%`（余 4 seeds `80.4–81.2%`） |
+| | **`A1_time_decoupled_block_kd`** | **`1.04 ± 0.05`** | `87.81 ± 15.94%` `[86.87, 88.77]` | `87.81%` | `98.01%` | `106.0 ± 16.2 ms` | `0.752` | **★ `val` 胜出**（`A1 vs A0 p = 0.958` NS；诚实披露逊于 Scratch/GRU） |
+| **`angrick_ngsls`**<br>`planar_2x8x8_cortical_template_mm`<br>`~700` 开放词 · `515 train / 103 test` | `From-Scratch Causal` | `1.00 ± 0.20` | `100.62 ± 17.54%` `[96.79, 104.82]` | `97.02%` | `100.00%` | — | `0.851` | 少样本开放词表严重过拟合（`±17.54%`） |
+| | `CTRL: GRU-CTC (0% UBM)` | `0.99 ± 0.04` | `101.81 ± 7.40%` `[95.95, 108.82]` | `105.19%` | `98.84%` | — | **`0.983`** | **在少样本开放词表上同样崩溃至 `>100% PER`！** |
+| | `A0_v1_frame_kd` | `0.93 ± 0.01` | `91.55 ± 1.17%` `[89.80, 93.28]` | `91.18%` | `100.00%` | — | `0.856` | `ACCEPT`（较 Scratch & GRU 均降 `~9–10 pp`, `p = 0.0001`） |
+| | **`A1_time_decoupled_block_kd`** | **`0.90 ± 0.02`** | **`90.30 ± 1.10%`** `[87.99, 92.67]` | **`91.20%`** | `99.81%` | — | `0.860` | **★ `val` 胜出！同时击败 Scratch (`-10.32 pp, p=0.0001`) 与 `GRU-CTC` (`-11.51 pp, p=0.0001`)！** |
+
+* **三大关键方法学洞察**：
+  1. **辅音护盾 + 先验去偏彻底逆转了 `v5.1.0` 的 `EC2` `A1` 崩塌**：在 `bouchard_EC2` 上，`v5.1.1` 的 `A1` 从 `v5.1.0` 的 `200.4%` 失败直接逆转为 **`55.26 ± 10.52% PER` / `92.75% WER`**（`A1 vs A0 -7.25 pp PER, -5.08 pp WER, p = 0.0001`），并在 `EC2`、`GP31`、`NGSLS` 三个无音频套件上均通过 `val` 门控胜出。
+  2. **去神谕盲测边界 `blind_cv_boundary_mae_ms` 还原了真实时间精度**：剔除真值 `(c_id, v_id)` 索引后，`Bouchard EC2 / GP31` 的真实无标签边界误差为 `43.9–52.5 ms`（`GRU-CTC`）与 `73.3–107.2 ms`（`Causal Transformer / UBM`），消除了 `v5.1.0` 中神谕搜索导致的 `269–345 ms` 假象。
+  3. **UBM 蒸馏的真实优势区间被精准定位为“少样本开放词表”与“稀疏电极”**：在 `angrick_ngsls`（仅 `515` 条训练试次、~700 开放词）上，稠密闭集冠军 `GRU-CTC` 与 `From-Scratch Transformer` 双双过拟合至 `100.6%–101.8% PER`，唯独 **`UBM A1`** 将 5-seed `PER` 稳压至 **`90.30 ± 1.10%`**（较 `GRU-CTC -11.51 pp`, `p = 0.0001`；较 `Scratch -10.32 pp`, `p = 0.0001`），且 5-seed 方差收窄 **16×**（`±17.54% -> ±1.10%`）！
 
 ---
 
-## 二、阶段 M1：完整 R1 诊断 $\to$ R2 迭代修复史与控制变量累积消融（`A0 -> A1 -> A2 -> A3`）
+## 三、阶段 M2A：15 脑原生坐标零泄露跨患者迁移与坍缩诊断（`m2_multicohort_report.json`）
 
-### 2.1 第一轮实测（`R1 Diagnostic`）暴露的三大根因与 R2 算法修复
+在 `v5.1.1` 中，Stage M2A 完成了四项决定性加固：① **10 位 `Dutch-iBIDS` `3D-sEEG` 受试者全量以荷兰语词典 [`dutch_word_to_b2t_phonemes`](./src/neuroflow/ubm_ieeg/datasets_ieeg.py) 重建**并重训全部 8 位 Held-In Dutch UBM 教师；② **彻底移除跨脑 `0/10/25-shot` 对目标脑 `val` 集的任何触碰**（`zero_target_val_leakage_verified = true`）；③ **5 随机种子 + `10k` Bootstrap `95% CI` + 配对置换检验**；④ **显式审计多数类单音素基线与预测坍缩率（`unique_ctc_sequences / H_bits / top1`）**。
 
-在直接将纯 `0%` 帧锚点 `block_marginal` 蒸馏（`R1`）投入 Colab L4 跑通四个套件后（完整留档 `r1_diagnostic_m1_ablation_report.json`），实时遥测立即揭示了一组极具启发性的混合信号：
+> [!IMPORTANT]
+> **原生解剖坐标系诚实声明**：本阶段聚合的 15 个大脑保留各自数据集官方原生坐标系——`Angrick 2025`（`planar_2x8x8_cortical_template_mm`）、`Bouchard 2013`（`EC2/GP31: nwb_cortical_surface_mm`；`EC9/GP33: planar_16x16_cortical_template_mm`）与 `Dutch-iBIDS`（`subject_native_acpc_mm`）——**并未执行统一的非刚性 `MNI152` 立体定向配准**。因此，`PerceiverCoordReadIn` 在异构原生坐标空间下主要承担共享时空表征正则器，而非精确跨患者体素级解剖对齐器。
 
-| 套件（`R1 Diagnostic`，`seed=42`） | `A0` (`v1` 帧级 KD) `val_PER / test_PER / test_CV` | `R1 A1` (`0%`-anchor 纯块 KD) `val_PER / test_PER / test_CV` | `R1 A2` (`+Mel Viterbi`) `val_PER / test_PER` | `R1 A3` (`+Mel Flux`) `val_PER / test_PER` | `R1` 暴露的核心现象 |
-| :--- | :---: | :---: | :---: | :---: | :--- |
-| **`bouchard_GP31`** (`904` test) | `80.27% / 123.89% / 344.6 ms` | **`80.27% / 84.51% / 309.0 ms`** (`val_score -0.0850`) | *(无音频 Mel，NO-OP)* | *(NO-OP)* | 纯块 KD 显著压低 `GP31` `test_PER (-39.38 pp)` 与 `C->V MAE (-35.6 ms)` |
-| **`bouchard_EC2`** (`378` test) | `79.35% / 75.40% / 332.6 ms` | `203.02% / 204.37% / 332.9 ms` *(val 拒绝)* | *(无音频 Mel，NO-OP)* | *(NO-OP)* | **无稳态帧锚点导致 CTC 高频插入爆炸（`204.37% PER`）** |
-| **`angrick_50words`** (`300` test) | `70.95% / 70.47%` (`WER 63.67%`) | `93.17% / 87.09%` (`+22.22 pp` 退化) | **`76.84% / 75.05%`** (`-16.33 pp` vs `A1`) | **`75.75% / 73.00%`** (`WER -5.66 pp` vs `A2`) | `A2 + A3` 展现强力纠偏，但**无条件堆叠在被拒的 `A1` 上被 `A0` 门控挡住** |
-| **`angrick_ngsls`** (`103` test) | `92.09% / 87.87%` | `88.86% / 91.32%` | *(0 缓存 `mel_50`，NO-OP)* | *(NO-OP)* | 单次曝光小样本下纯块 KD `val_PER` 降 `-3.23 pp` 但 `test_PER` 略升 `+3.45 pp` |
+### 3.1 三位完全未见新脑（`B0 -> B1 -> B2`，5 Seeds，零目标 `val` 泄露 + 坍缩诊断）
 
-基于 `R1` 证据，我们定位了三大底层根因并设计了 `R2` 精准修复：
+| 未见新脑（模态 / 原生坐标系 / 测试数 / 多数类基线 `PER`） | 校准预算 | **`B0`** 目标脑从零 (`PER` / `top1`) | **`B1` 12 脑无 UBM** (`PER` [`95% CI`] / `top1`) | **`B2` 12 脑 + UBM** (`PER` [`95% CI`] / `top1`) | `B1/B2 vs B0` (`p`) | `B2 vs B1` (`p`) & 坍缩诊断结论 |
+| :--- | :--- | :---: | :---: | :---: | :---: | :--- |
+| **`Bouchard GP33`**<br>未见 `256-ch` ECoG<br>`planar_16x16_template`<br>`N=507` · 多数类 `83.23%` | **`0-Shot`** | — | `80.53 ± 0.18%` `[79.35, 81.72]`<br>`top1=100%`, `bCV=101.5 ms` | `80.63 ± 0.25%` `[79.47, 81.85]`<br>`top1=100%`, **`bCV=59.0 ms`** | — | `PER p=0.854` NS，**均处于多数类先验坍缩**；但 **`B2` 将零样本盲测 `C->V MAE` 压低 `-42.49 ms` (`p=0.0001`)** |
+| | **`10` 试次** | `91.07 ± 8.25%`<br>`top1=63.7%`, `bCV=918.8 ms` | `80.45 ± 0.28%` `[79.01, 81.89]`<br>`top1=99.8%`, `bCV=60.0 ms` | **`80.30 ± 0.53%`** `[79.15, 81.46]`<br>**`top1=71.2%` (`H=1.50b`)**, `bCV=58.9 ms` | **`-10.77 pp`** (`p=0.0001`)<br>**`bCV -859.9 ms`** | `PER p=0.774` NS，但 **`B2` 率先脱离 `99.8%` 单序列坍缩（`top1 -> 71.2%`）** |
+| | **`25` 试次** | `88.52 ± 10.21%`<br>`top1=50.5%`, `bCV=523.0 ms` | `80.53 ± 0.25%` `[79.27, 81.76]`<br>`top1=100%`, `bCV=58.9 ms` | `80.71 ± 0.23%` `[79.59, 81.89]`<br>`top1=97.0%`, `bCV=58.8 ms` | **`-7.99 / -7.81 pp`** (`p=0.0001`) | `PER p=0.700` NS（高度接近 `83.2%` 多数类边界） |
+| **`Dutch sub-03`**<br>未见 `127-ch` `3D-sEEG`<br>`subject_native_acpc_mm`<br>`N=14` · 多数类 `85.71%` | **`0-Shot`** | — | `87.63 ± 3.52%` `[70.49, 99.35]`<br>`uniq=3, top1=78.6%` | `89.26 ± 5.76%` `[77.16, 98.16]`<br>`uniq=1, top1=100%` | — | `p=0.939` NS；`N=14` CI 宽达 `~29 pp` 且接近多数类 |
+| | **`10` 试次** | `188.27 ± 53.86%`<br>`uniq=14, top1=7.1%` | **`87.92 ± 5.37%`** `[73.92, 98.18]`<br>`uniq=3, top1=78.6%` | `90.22 ± 4.49%` `[80.16, 97.65]`<br>`uniq=1, top1=100%` | **`-100.35 / -98.05 pp`** (`p=0.0005`) | 显著抑制 `B0` 极少样本插入爆炸；`B2 vs B1 p=0.684` NS |
+| | **`25` 试次** | `115.05 ± 17.93%`<br>`uniq=12, top1=14.3%` | **`84.67 ± 2.72%`** `[66.57, 97.81]`<br>`uniq=4, top1=71.4%` | `89.26 ± 5.76%` `[77.14, 98.24]`<br>`uniq=2, top1=92.9%` | `-30.38 / -25.79 pp` (`p=0.065 / 0.077`) | `B2 vs B1 p=0.209` NS（`B1` `84.67%` 微低于多数类 `85.71%`） |
+| **`Dutch sub-08`**<br>未见 `54-ch` `3D-sEEG`<br>`subject_native_acpc_mm`<br>`N=14` · 多数类 `85.71%` | **`0-Shot`** | — | `86.86 ± 3.41%` `[68.00, 100.0]`<br>`uniq=1, top1=100%` | `90.57 ± 7.10%` `[77.95, 99.48]`<br>`uniq=2, top1=92.9%` | — | `p=0.403` NS；均处于多数类先验附近 |
+| | **`10` 试次** | `292.44 ± 28.13%`<br>`uniq=14, top1=7.1%` | **`85.43 ± 0.64%`** `[64.00, 100.0]`<br>`uniq=4, top1=78.6%` | `90.28 ± 6.64%` `[77.81, 99.14]`<br>`uniq=1, top1=100%` | **`-207.01 / -202.16 pp`** (`p=0.0004–0.0005`) | 显著阻止 `B0` 过拟合爆炸；`B2 vs B1 p=0.456` NS |
+| | **`25` 试次** | `174.06 ± 14.07%`<br>`uniq=13, top1=14.3%` | `88.09 ± 3.37%` `[70.95, 100.0]`<br>`uniq=3, top1=85.7%` | `90.71 ± 6.96%` `[78.10, 99.52]`<br>`uniq=1, top1=100%` | **`-85.97 / -83.35 pp`** (`p=0.021 / 0.013`) | `B2 vs B1 p=0.750` NS（跨语种独立教师无增益） |
 
-1. **根因 `RC1`（缺失稳态帧锚点 + 未归一化 `logsumexp` 帧平移失稳）**：将 `25` 帧（`500 ms`）内 `100%` 的逐帧约束移除、仅保留单一块均值约束时，静音与长元音稳态帧缺乏逐帧正则，诱发 `12.5 Hz` CTC 空白/非空白剧烈震荡（`EC2` `204% PER`）；同时对原始未归一化 logit 做时间维 `logsumexp` 不满足帧级平移不变性。
-   * **`R2` 修复（Transition-Decoupled Hybrid Block-Frame KD）**：仅在 `train` 集构造向量化转换区掩码 `is_transition_50`（标记音素跳变边界前后 $\pm 3$ 帧 $=\pm 60\text{ ms}$ 及所有时长 $\le 7$ 帧 $=\le 140\text{ ms}$ 的短辅音脉冲）：
-     * 在 **稳态区**（`valid_50 & ~is_transition_50`）保留 `kd_frame_anchor = 0.65` 的逐帧教师蒸馏，彻底消除 CTC 插入震荡；
-     * 在 **转换区与短辅音脉冲** 施加 `0.0` 模糊逐帧教师惩罚，改由 `0.35` 移位不变 $L_\beta$ power-mean 块边缘蒸馏（作用于归一化 `F.log_softmax(z_s_blk / T, dim=-1)`）+ `boundary_ce_boost = 2.2×` 真实帧级交叉熵主导。
-2. **根因 `RC2`（`500 ms` 音节块内的 `4:1` 元音-辅音时长先验偏置）**：在无音频 `Mel` 的孤立 `CV` 音节中，元音占块时长约为辅音的 `4` 倍，导致非因果教师在整块范围内都维持 $z_T(V) > z_T(C)$，将边界搜索 `argmax_b sum_{t<b}(z_{t,c} - z_{t,v})` 推向搜索窗左端（`~332–345 ms`）。
-3. **根因 `RC3`（无条件堆叠在被拒阶梯之上）**：`R1` 将 `A2 / A3` 硬编码堆叠在 `A1` 之上，掩盖了 `A2 / A3` 叠加在最优 `val` 锚点上的真实增益。
-   * **`R2` 修复（Greedy `val`-Gated Cumulative Chaining）**：维护当前 `val`-最优锚点 `(anchor_rung_id, anchor_suite, anchor_weights, anchor_use_mel_aux)`，`A2` 严格构建于 $\arg\min_{\text{val}}(A_0, A_1)$，`A3` 严格构建于 $\arg\min_{\text{val}}(A_0, A_1, A_2)$，同时统一学生训练输入噪声为 `0.15` 对齐 `v1`。
+* **审稿级诚实科学判词**：`v5.1.1` 新增的坍缩诊断彻底戳破了跨患者零样本“表面 `80% PER`”的幻觉——在未做统一立体定向 `MNI152` 配准、且混合英荷双语的异构临床脑库上，**`0-shot` 跨脑模型会坍缩至目标语料多数类音素先验（`top1 = 78.6%–100%`，`PER ≈ 80.5%–90.6%` vs 多数类基线 `83.2%–85.7%`)**。跨脑预训练（`B1/B2`）在当前数据天花板下被证实的真实价值有二：① **以统计显著幅度（`p = 0.0001–0.021`）彻底抑制 `10/25` 试次目标脑从零训练的 CTC 插入失控（`91%–292% -> 80%–90%`）**；② **在未见 ECoG `GP33` 上，`B2` 将盲测 `C->V` 转换时序误差显著压低 `-42.49 ms`（`101.5 -> 59.0 ms, p = 0.0001`）并在 10 试次率先打破 `99.8%` 单序列坍缩**。
 
-### 2.2 `R2` 正式控制变量累积消融全景实测（`m1_ablation_report.json`）
+### 3.2 患者内开放词表多任务共训（`Angrick 50words + Syllables + NGSLS -> NGSLS`，5 Seeds）
 
-#### (A) `Angrick 2025 50words`（`128-ch` 慢性 ALS ECoG，`1,500` 条含同步 `mel_50` 训练试次，`200 val / 300 test`，教师 `ubm_small_lora` `val_loss=3.7643`）
+| 方案（同患者 `128-ch` 2D 零跨行 ECoG · `103` test） | 训练试次 | `val PER` ↓ | `test Raw PER` ↓ (`95% CI`) | `Cal PER` ↓ | `VAD AUROC` ↑ | `Energy r` ↑ | 配对置换检验 `p` |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`NGSLS` 单任务 (`v5.1.1 A1`)** | `515` | `90.38 ± 1.96%` | **`90.30 ± 1.10%`** `[87.99, 92.67]` | `91.20%` | **`0.8601`** | **`0.5887`** | 基线 |
+| `50words + Syllables + NGSLS` 共训 | `2,495` (`4.8×`) | `90.36 ± 3.74%` | `91.08 ± 2.77%` `[88.95, 93.40]` | **`90.34%`** | `0.7544` (`-10.57 pp`) | `0.4412` | `Raw PER p = 0.568` NS · `Cal PER p = 0.556` NS |
 
-| 消融阶梯（构建锚点 & `val` 门控结论） | `val PER` ↓ | `val WER` ↓ | `test Raw PER` ↓ | `test Text WER` ↓ | 活跃帧准确率 ↑ *(见注)* | `test VAD AUROC` ↑ | `Mode S1 MCD (dB)` ↓ | `Mode S1 HF 锐度` ↑ | 相对上一锚点净收益（`val` / `test`） |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| **`From-Scratch Causal`** *(无 UBM 基线)* | `74.17%` | `55.00%` | `79.59%` | `59.67%` | `24.04%` | `0.8851` | `4.505` | `1.1087` | 参考基线（`v5 Whisper/W2V2: 79.17% / 87.50%`） |
-| **`A0_v1_frame_kd`** *(`<- Scratch`, 初始锚点)* | `80.18%` | `59.50%` | `77.08%` | `62.33%` | `20.69%` | `0.8880` | — | — | `test PER -2.51 pp` vs Scratch |
-| **`A1_time_decoupled_block_kd`** *(`<- A0`, **ACCEPT**)* | **`78.48%`** | `61.50%` | `80.97%` | `62.67%` | `20.55%` | `0.8886` | — | — | **`val PER -1.70 pp`**（成功消除 R1 `+22.22 pp` 崩塌） |
-| **`A2_plus_mel_viterbi_align`** *(`<- A1`, **ACCEPT**)* | **`69.97%`** | `62.50%` | **`66.22%`** | **`60.67%`** | `4.04%` | **`0.8909`** | — | — | **`val PER -8.51 pp`**；**`test PER -10.86 pp` vs `A0` / `-13.37 pp` vs Scratch** |
-| **`A3_plus_mel_flux_aux_head`** *(`<- A2`, **ACCEPT · `val` 胜出**)* | **`69.48%`** | `62.50%` | **`70.32%`** | `64.33%` | `4.15%` | `0.8856` | **`4.464`** | **`1.5704`** | **`val PER -0.49 pp`**（累计 `-10.70 pp` vs `A0`）；`test PER -6.76 pp` vs `A0` / `-9.27 pp` vs Scratch |
-
-* **核心发现与严格防挑拣护栏（Gate 2 Audit Verified）**：
-  1. **严格单调的验证集递进阶梯**：在具备同步声学 `mel_50` 的 `angrick_50words` 上，`R2` 首次在完全锁定的随机种子下打出 **`A0 (80.18%) -> A1 (78.48%) -> A2 (69.97%) -> A3 (69.48%)`** 四连降验证集单调阶梯，彻底验证了 `R2` 转换区解耦混合 KD + 声学 `Mel-Viterbi` 强制对齐 + 连续 `Mel+ΔMel` 频谱通量辅助头的协同增益。
-  2. **诚实并列披露 `A2` 与 `val` 胜出者 `A3`**：按 `0.0` 测试集窥探原则，流水线锁定 `val_PER` 最低的 **`A3`（`69.48%`）** 为最终导出模型（锁定测试集 **`70.32% PER` / `64.33% WER`**，`Mode S1 MCD 4.464 dB` 优于 Scratch `4.505 dB`，高频频谱通量锐度跃升至 **`1.5704`**，较 Scratch `1.1087` 提高 **`+41.6%`**，`v5 2-Step MeanFlow` 盲评 `Whisper / Wav2Vec2 WER = 79.17% / 87.50%`）；同时诚实记录 `A2` 在锁定测试集上取得了更低的 **`66.22% PER`**（较 `A0` 直降 **`-10.86 pp`**、较 Scratch 直降 **`-13.37 pp`**）、**`60.67% WER`**、**`0.8909 VAD AUROC`** 与 **`0.5950` 能量相关性**，表明 `A3` 在小样本 `val` 上微优 `0.49 pp` 伴随轻微测试方差，而 **`A2`（声学 `Mel-Viterbi` 对齐）是 `v5.1` 单步最大贡献源**。
-  3. **为何 `active_frame_phn_acc` 由 `20.55%` 降至 `4.04%`？** 这并非退化，而是**零泄露同口径评测的必然声学物理现象**：为防止任何测试集泄露，`test_trials` 的帧级参考标签严格保持未经修改的 `.vad` 均匀切分，而 `A2/A3` 经 `train` 集 `Mel-Viterbi` 训练后学会了与真实构音障碍发声起止时刻对齐的锐利音素脉冲（不再匹配人工均匀拉长的测试帧边界），因此按帧逐格比对表面准确率下降，而真正反映语言序列重建质量的 **`test_PER` 暴降 `-10.86 pp`** 且 `VAD AUROC` 反升至 `0.8909`。
-
-#### (B) 无同步声学 `Mel` 的三大套件（`Bouchard EC2 / GP31` 与 `Angrick NGSLS`，诚实披露中性与负向边界）
-
-| 临床套件（测试规模 & 最优教师） | 消融阶梯（`val` 门控结论） | `val Score` ↓ | `val PER` ↓ | `test Raw PER` ↓ | `test Text WER` ↓ | `test C->V MAE` ↓ | `test VAD AUROC` ↑ |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`bouchard_EC2`**<br>`256-ch` 焦点 vSMC<br>`378` test · `ubm_base_lora` (`2.4066`) | `From-Scratch Causal` | `2.1872` | `150.63%` | `178.04%` | `97.09%` | **`269.15 ms`** | `0.8144` |
-| | **`A0_v1_frame_kd`** *(**`val` 胜出**)* | **`1.6477`** | **`80.23%`** | **`78.57%`** (`-99.47 pp`) | `100.00%` | `332.59 ms` | **`0.8439`** |
-| | `A1_time_decoupled_block_kd` *(**REJECT**)* | `2.4958` | `164.86%` | `200.40%` | `95.50%` | `332.91 ms` | `0.7809` |
-| | `A2 / A3` *(0 条 `mel_50`，NO-OP 保留 `A0`)* | `1.6477` | `80.23%` | `78.57%` | `100.00%` | `332.59 ms` | `0.8439` |
-| **`bouchard_GP31`**<br>`256-ch` 广域额颞<br>`904` test · `ubm_small_lora` (`2.4642`) | `From-Scratch Causal` | `1.5301` | `80.38%` | `103.21%` | `98.01%` | **`282.92 ms`** | `0.6099` |
-| | **`A0_v1_frame_kd`** *(**`val` 胜出**)* | **`1.6669`** | **`80.17%`** | `93.81%` (`-9.40 pp`) | **`97.57%`** | `344.60 ms` | `0.6943` (`+8.44 pp`) |
-| | `A1_time_decoupled_block_kd` *(**REJECT**)* | `1.6682` | `80.22%` | **`91.70%`** | `97.90%` | `344.93 ms` | **`0.6951`** |
-| | `A2 / A3` *(0 条 `mel_50`，NO-OP 保留 `A0`)* | `1.6669` | `80.17%` | `93.81%` | `97.57%` | `344.60 ms` | `0.6943` |
-| **`angrick_ngsls`**<br>`128-ch` ~700 词单次曝光<br>`103` test · `ubm_base_frozen` (`4.6911`) | `From-Scratch Causal` | `0.9270` | `92.70%` | **`89.68%`** | `100.00%` | — | **`0.8455`** |
-| | **`A0_v1_frame_kd`** *(**`val` 胜出**)* | **`0.8898`** | **`88.98%`** | `92.32%` | `100.00%` | — | `0.8430` |
-| | `A1_time_decoupled_block_kd` *(**REJECT**)* | `0.9061` | `90.61%` | `91.71%` | `100.00%` | — | `0.8401` |
-| | `A2 / A3` *(0 缓存 `mel_50`，NO-OP 保留 `A0`)* | `0.8898` | `88.98%` | `92.32%` | `100.00%` | — | `0.8430` |
-
-* **诚实负向与边界结论（Zero Cherry-Picking）**：
-  1. **UBM 蒸馏锚点本身在 `Bouchard` 上具有决定性防坍缩优势**：在同一种子与训练步数下，`A0` 将 `EC2` 的 `test_PER` 从从零训练的 `178.04%` 骤降 **`-99.47 pp`** 至 **`78.57%`**（`VAD AUROC +2.95 pp`），并将 `GP31` 的 `test_PER` 压低 **`-9.40 pp`**（`103.21% -> 93.81%`）、`VAD AUROC` 拉升 **`+8.44 pp`**（`0.6099 -> 0.6943`）。
-  2. **无音频 `CV` 音节的 `C->V` 边界涂抹尚未在 `R2` 中根除**：由于 `Bouchard 2013` NWB 文件未包含患者语音波形（`0` 条 `mel_50`，故 `A2/A3` 无法激活），而 `R2 A1` 在稳态区保留了 `0.65` 逐帧教师蒸馏，叠加 `500 ms` 块内 `4:1` 元音时长先验，使得 `EC2` 上 `A1` 再次出现 CTC 插入回弹（`200.40% PER`，被 `val` 门控正确拦截），`GP31` 上 `A1` 虽然在 `test_PER` 小幅优于 `A0`（`91.70% vs 93.81%`），但在 `val_score` 上微差 `0.0013`（`1.6682 vs 1.6669`）被诚实淘汰，且 `C->V MAE` 仍停留在 `332.6–344.6 ms`（对比 Scratch `269.2–282.9 ms`）。
-  3. **`angrick_ngsls` 单次曝光边界**：由于缓存 `ubm_angrick_ngsls` 未携带 `mel_50`（`0` 条训练 Mel），`A2/A3` 为 NO-OP；`A0` 在 `val` 上领先 Scratch（`88.98% vs 92.70%`）与 `A1`（`90.61%`），但在仅 `103` 条测试词上略逊 Scratch（`92.32% vs 89.68%`），再次确证 `~15` 分钟单次曝光宏电极数据尚处于无语言模型开放词表解码的信息论下界。
+* **结论**：5-seed 检验确认，直接混合不同窗口时长与任务先验的三套语料对 `NGSLS` 开放词表 `PER` **无统计显著增益（`p > 0.55` NS）**，且显著折损 `VAD AUROC`（`-10.57 pp`）与活跃帧准确率（`p = 0.0001`），作为清晰负向对照完整归档。
 
 ---
 
-## 三、阶段 M2A：15 脑 `3D-MNI` 跨模态多队列联合预训练与患者内多任务共训（`m2_multicohort_report.json`）
+## 四、阶段 M2B：真 `500 Hz` 单极重提 `4 / 8 / 12 mm` 2D 物理双极空间标度律（`m2_spatial_scaling_report.json`）
 
-### 3.1 12 Held-In $\to$ 3 完全未见跨模态 Held-Out 队列设计
+Stage M2B 在 **Google Colab `NVIDIA A100-SXM4-80GB`** 上对 `Angrick 50words`（`128 -> 32 -> 18` 导）与 `Bouchard EC2`（`256 -> 64 -> 36` 导）执行全量 **30 组（`2` 队列 × `3` 间距 × `5` seeds × `3` 模型 = `90` 次独立训练）** 实测。每一档稀疏间距（`8 mm` / `12 mm`）均**直接从 `500 Hz` 单极电位重新提取无跨行物理 2D 相邻双极特征**、仅在 `train` 集重新拟合 `TrainSplitScaler`，并由同稀疏度通道独立训练 UBM 教师（`0.0` 高密度通道偷看）。
 
-我们将横跨三大临床队列、两种不同物理记录模态（硬膜下 **`ECoG`, `modality_id = 1`** 与深部立体定向 **`3D-sEEG`, `modality_id = 2`**）、英荷双语的 **15 位独立人类受试者** 统一映射至标准化三维 `MNI` 大脑解剖坐标系：
+### 4.1 `Angrick 2025 50words`（慢性 ALS ECoG：`128 -> 32 -> 18` 物理通道 · 5 Seeds）——清晰揭示“稠密 `GRU-CTC` vs. 稀疏 `UBM` 交叉律”
 
-* **12 个 Held-In 联合预训练大脑（合计 `8,915` 条 `train` 试次，完全按脑等权均衡采样）**：
-  * `Angrick 2025`（ALS `128-ch` ECoG，`modality_id=1`）：`50words`（`1,500`）+ 新增 `SyllableRepetition`（`480`）；
-  * `Bouchard 2013`（vSMC `256-ch` ECoG，`modality_id=1`）：`EC2`（`1,853`）+ `EC9`（`1,098`）+ `GP31`（`3,428`）；
-  * `Dutch-iBIDS`（深部 `60–127 ch` `3D-sEEG`，`modality_id=2`）：`8` 位 Held-In 受试者 `sub-01, 02, 04, 05, 06, 07, 09, 10`（共 `556` 条）。
-* **3 个完全未见 Held-Out 测试大脑（100% 脑级隔离，跨越两种模态）**：
-  * **`Bouchard GP33`**（未见 `256-ch` ECoG，`507` 测试试次）；
-  * **`Dutch sub-03`**（未见 `127-ch` `3D-sEEG`，`14` 测试试次）；
-  * **`Dutch sub-08`**（未见 `54-ch` 稀疏 `3D-sEEG`，`14` 测试试次）。
-
-在单台 L4 上，`B1`（12 脑共享、无 UBM KD）仅需 **`109.44 s`** 完成 `2,600` 步跨脑联合预训练，`B2`（12 脑共享 + 叠加各脑独立 UBM 教师 KD）耗时 **`167.06 s`**；部署至任意未见新脑时，冻结 `99.7%+` 主干权重，仅用 **`10` 或 `25` 条校准试次**微调 `PerceiverCoordReadIn` 低秩空间核（`rank=16`，仅 `13,327–26,305` 参数，**实测耗时 `5.18–5.53 秒`**！）。
-
-### 3.2 三位完全未见新人类大脑的 `B0 -> B1 -> B2` 实测全景对比
-
-| 未见新脑（模态 / 电极数 / 测试数） | 校准预算 | **`B0`** 目标脑从零训练 (`PER / C->V MAE / AUROC`) | **`B1` 12 脑共享 `3D-MNI` (无 UBM)** (`PER / C->V MAE / AUROC`) | **`B2` 12 脑共享 + 独立 UBM KD** (`PER / C->V MAE / AUROC`) | `B1 vs B0` 跨脑净收益 | `B2 vs B1` 诚实对照 |
-| :--- | :--- | :---: | :---: | :---: | :--- | :--- |
-| **`Bouchard GP33`**<br>未见 `256-ch` ECoG<br>(`507` test, `26.3k` 校准参) | **`0-Shot`** | — | **`80.67%` / `252.11 ms` / `0.5262`** *(帧准 `18.70%`)* | `80.67%` / `322.80 ms` / `0.5394` | **零样本即破 `81%` 级 `PER`** | `PER 0.0 pp`, `CV +70.69 ms` 恶化 |
-| | **`10` 试次 (`5.4 s`)** | `83.23%` / `337.67 ms` / `0.6486` *(帧准 `0.0%`)* | **`80.67%` / `246.79 ms` / `0.6685`** *(帧准 `18.70%`)* | `80.67%` / `322.80 ms` / `0.6679` | **`PER -2.56 pp`, `CV -90.88 ms`, 帧准 `+18.70 pp`, `AUROC +1.99 pp`** | `PER 0.0 pp`, **`CV +76.01 ms` 恶化** |
-| | **`25` 试次 (`5.5 s`)** | `97.34%` / `275.62 ms` / `0.6547` | **`80.67%` / `252.11 ms` / `0.6267`** | `80.67%` / `322.80 ms` / `0.5637` | **`PER -16.67 pp`, `CV -23.51 ms`**（彻底阻止目标脑小样本过拟合） | `PER 0.0 pp`, `CV +70.69 ms`, `AUROC -6.30 pp` |
-| **`Dutch sub-03`**<br>未见 `127-ch` `3D-sEEG`<br>(`14` test, `16.5k` 校准参) | **`0-Shot`** | — | **`94.36%`** / — / `0.5009` | `98.49%` / — / `0.4552` | 零样本即避免全空白坍缩 | `PER +4.13 pp`, `AUROC -4.57 pp` |
-| | **`10` 试次 (`5.4 s`)** | `100.00%` / — / `0.6692` | **`92.46%`** / — / **`0.7634`** | `98.49%` / — / `0.7366` | **`PER -7.54 pp`, `VAD AUROC +9.42 pp`** | `PER +6.03 pp`, `AUROC -2.68 pp` |
-| | **`25` 试次 (`5.4 s`)** | `93.48%` / — / `0.7866` | **`92.46%`** / — / **`0.7878`** | `99.21%` / — / `0.7643` | **`PER -1.02 pp`, `AUROC +0.12 pp`** | `PER +6.75 pp`, `AUROC -2.35 pp` |
-| **`Dutch sub-08`**<br>未见 `54-ch` 稀疏 `3D-sEEG`<br>(`14` test, `13.3k` 校准参) | **`0-Shot`** | — | **`98.56%`** / — / **`0.5098`** | `98.56%` / — / `0.4871` | 稀疏 54 导零样本非退化 | `AUROC -2.27 pp` |
-| | **`10` 试次 (`5.2 s`)** | `97.66%` / — / `0.5589` | `98.56%` / — / **`0.6269`** | `99.45%` / — / `0.5905` | **`VAD AUROC +6.80 pp`** (`PER +0.90 pp`) | `PER +0.89 pp`, `AUROC -3.64 pp` |
-| | **`25` 试次 (`5.3 s`)** | `100.00%` / — / `0.5753` | **`98.56%`** / — / **`0.6591`** | `99.45%` / — / `0.6152` | **`PER -1.44 pp`, `VAD AUROC +8.38 pp`** | `PER +0.89 pp`, `AUROC -4.39 pp` |
-
-* **跨脑迁移核心规律与诚实负向根因剖析**：
-  1. **`B1`（12 脑 `3D-MNI` 纯监督跨模态联合预训练）在 ECoG 与 `3D-sEEG` 双模态未见大脑上均取得显著正迁移**：仅需 `5.2–5.5 秒` 低秩空间核配准，`B1` 在未见 `256-ch` ECoG 新脑 **`GP33`** 上实现 `0-Shot 80.67% PER`，`10` 试次将 `C->V MAE` 猛降 **`-90.88 ms`**（`337.67 -> 246.79 ms`）、`25` 试次将 `PER` 猛降 **`-16.67 pp`**（`97.34% -> 80.67%`）；在未见 `3D-sEEG` 新脑 **`sub-03`** 上，`10` 试次打破 `100.0%` 坍缩（`-7.54 pp PER`）且 `VAD AUROC` 暴涨 **`+9.42 pp`**；在仅有 `54` 根电极的极稀疏 **`sub-08`** 上将 `VAD AUROC` 稳定推高 **`+6.80 / +8.38 pp`**。
-  2. **重要负向科学发现——为何 `B2` 弱于 `B1`？** 在 `B2` 中，我们将 **12 个各自独立微调的单脑 UBM 教师** 的软分布与 `384D` 潜在空间直接并入同一个共享学生头进行联合蒸馏；由于英荷双语、词/音节任务以及不同受试者独立 LoRA 桥之间的 **Logit 温度标度、静音先验与隐藏空间坐标系并未对齐**，不同大脑教师的梯度在共享主干中产生明显抵消冲突，导致 `sub-03` 退化 `+6.03 / +6.75 pp PER`、`GP33` 的 `C->V MAE` 回弹 `+76.01 ms`。这为 `v5.2` 指明了明确方向：**跨脑蒸馏必须先训练单一统一的“多脑联合 UBM 教师”再蒸馏至共享学生，绝不能拼接多个独立单脑教师的异构软靶标**。
-
-### 3.3 患者内多任务开放词表共训探针（`Angrick 50words + SyllableRepetition + NGSLS -> NGSLS`）
-
-在同患者（`corticom_als01`，同一片 `128-ch` ECoG 网格）上，我们将 `50words`（`1,500`）+ `SyllableRepetition`（`480`）+ `NGSLS`（`515`）合并为 `2,495` 条 `train` 试次联合训练，并在 `NGSLS` 独立 `102 val / 103 test` 上对比单任务 `NGSLS`（`515` 条）：
-
-| 训练方案（同一患者 `128-ch` ECoG，评测目标 `NGSLS`） | 训练试次 | `val PER` ↓ | `val VAD AUROC` ↑ | `test Raw PER` ↓ | `test VAD AUROC` ↑ | `test` 能量相关性 `r` ↑ |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`NGSLS` 单任务 (`v5.1`)** | `515` | **`90.61%`** | **`0.8161`** | `91.71%` | **`0.8401`** | **`0.5578`** |
-| **`50words + Syllables + NGSLS` 混合共训** | `2,495` (`4.8×`) | `91.49%` (`+0.88 pp`) | `0.7510` (`-6.51 pp`) | **`90.33%`** (`-1.38 pp`) | `0.7077` (`-13.24 pp`) | `0.4123` (`-0.1455`) |
-
-* **诚实归因**：直接混合不同试次时长（`3.0 s` 50 词 / `2.0 s` 音节 / `2.5 s` NGSLS）与监督形态不对称（`50words + Syllables` 拥有 `Mel-Viterbi` 对齐及连续 Mel 辅助监督，而 `NGSLS` 缓存无 `mel_50`）的三套任务，虽在 `test_PER` 带来 `-1.38 pp` 微降，却以 `val_PER +0.88 pp` 与 `VAD AUROC -13.24 pp` 为代价，说明跨任务共训需引入任务条件嵌入与时长归一化采样。
-
----
-
-## 四、阶段 M2B：物理电极间距空间分辨率标度律（`4 mm / 8 mm / 12 mm`，`m2_spatial_scaling_report.json`）
-
-临床神经外科电极阵列在标准宏电极（`8–10 mm` 间距，`18–64` 导）与科研级高密度微阵列（`4 mm` 间距，`128–256` 导）之间存在显著手术创伤与成本权衡。为严格定量回答 **“11.3 万小时多模态脑基座能否补偿物理电极稀疏化带来的空间信息损失？”**，我们通过 [`subsample_ieeg_suite_spatial_pitch`](./src/neuroflow/ubm_ieeg/datasets_ieeg.py) 对 `Angrick 50words`（`2 × 8×8`）与 `Bouchard EC2`（`16×16`）执行确定性 2D 网格步长下采样（`grid_stride ∈ {1, 2, 3}` $\leftrightarrow$ `4 / 8 / 12 mm`，零跨切分重拟合），并在 `8 mm` 与 `12 mm` 上**重新提取同稀疏度匹配通道的 `train`-only UBM 教师**（训练期绝不偷看 `4 mm` 高密度电极！）：
-
-### 4.1 `Angrick 2025 50words`（慢性 ALS ECoG：`128 -> 32 -> 18` 物理通道）——核心空间超分辨发现
-
-| 物理电极间距（步长） | 原始通道 / 因果特征维 | `From-Scratch` `test PER / WER / AUROC` | **`UBM-Distilled v5.1`** `test PER / WER / AUROC` | **UBM 空间补偿净增益 (`PER` ↓)** | `Text WER` 差值 *(诚实护栏)* |
+| 物理间距（通道 / 2D 双极维） | **`CTRL: 2-Layer GRU-CTC`** (`Raw / Cal PER`, `WER`) | `From-Scratch Transformer` (`Raw / Cal PER`, `WER`) | **`UBM-Distilled v5.1.1`** (`Raw / Cal PER`, `95% CI`, `WER`) | **UBM vs Scratch 增益 (`p`)** | **UBM vs GRU-CTC 差值 (`p`)** |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`4 mm` (`stride=1`)** | `128 ch` / `378D` | `91.25%` / **`65.33%`** / `0.8845` | **`76.78%`** / `67.33%` / **`0.8885`** | **`+14.47 pp`** | `-2.00 pp` |
-| **`8 mm` (`stride=2`)** | `32 ch` / `96D` | `87.21%` / **`84.00%`** / `0.8593` | **`82.02%`** / `85.33%` / **`0.8622`** | **`+5.19 pp`** | `-1.33 pp` |
-| **`12 mm` (`stride=3`)** | **`18 ch`** / `54D` | `119.36%` / **`79.67%`** / `0.8493` | **`83.77%`** / `83.33%` / **`0.8494`** | **`+35.59 pp`** 🔥 | `-3.66 pp` |
+| **`4 mm`** (`128 ch` / `378D`) | **`54.07 ± 9.02%`** / `53.86%`<br>WER **`36.87%`** | `81.81 ± 3.69%` / `76.14%`<br>WER `62.87%` | `72.47 ± 4.37%` / `70.64%`<br>`[69.27, 75.66]` · WER `62.53%` | **`+9.34 pp`** (`cal +5.50 pp`)<br>**`p = 0.0001`** | `-18.40 pp`<br>(`p = 0.0001`, GRU 胜) |
+| **`8 mm`** (`32 ch` / `96D`) | **`81.27 ± 1.06%`** / `80.58%`<br>WER **`71.93%`** | `97.88 ± 18.36%` / `92.09%`<br>WER `76.00%` | `90.10 ± 10.73%` / `86.16%`<br>`[86.63, 93.80]` · WER `75.73%` | **`+7.78 pp`** (`cal +5.93 pp`)<br>**`p = 0.0001`** | `-8.83 pp` (`cal -5.58 pp`)<br>(`p = 0.0001`, 差距腰斩) |
+| **`12 mm`** (**`18 ch`** / `54D`) | `89.41 ± 6.89%` / `88.08%`<br>WER `79.93%` | `116.41 ± 26.21%` / `105.34%`<br>WER `84.47%` | **`88.57 ± 9.58%`** / **`85.65 ± 5.36%`**<br>`[85.61, 91.60]` · WER `82.87%` | **`+27.84 pp`** (`cal +19.69 pp`) 🔥<br>**`p = 0.0001`** | **`+0.84 pp` (`cal +2.43 pp`)**<br>**`p = 0.657`（追平并 3/5 seeds 反超！）** |
 
-* **核心亮点（“基础模型空间超分辨效应”）**：在真实 ALS 患者慢性植入语料上，`Universal Brain` 知识蒸馏在 **全部三档物理间距（`4 / 8 / 12 mm`）上均实现稳定正补偿**，且在最稀疏的 **`12 mm`（仅 `18` 导，通道数削减 `85.9%`）** 上爆发出惊人的 **`+35.59 pp` `test_PER` 补偿增益**（`119.36% -> 83.77%`）：**仅凭 `18` 根 `12 mm` 稀疏电极的 UBM 蒸馏因果学生（`83.77% PER`），直接反超拥有 `7.1×` 电极数量（`128` 导 `4 mm`）的从零训练基线（`91.25% PER`）达 `7.48 pp`！**
-* **诚实护栏**：须同时指出，在 50 词闭集词典束搜索 `decoded_text_wer` 上，UBM `A3` 在三档间距上略逊于 Scratch `1.33–3.66 pp`（反映出 `Mel-Viterbi` 锐化后的 CTC 音素输出与词典插入奖励标定存在轻微失配，留待 `v5.2` 联合校准）。
+* **核心发现（空间稀疏化交叉定律）**：
+  1. 在真 `500 Hz` 单极重提的无跨行 2D 双极物理特征上，**UBM 蒸馏在全部三档间距均以 `p = 0.0001` 显著击败同架构 `From-Scratch Transformer`**，且在极稀疏 **`12 mm`（仅 `18` 导，削减 `85.9%` 电极）** 上仍稳定保持 **`+27.84 pp`**（`val` 校准后 **`+19.69 pp`**）大额正补偿（`116.41% -> 88.57%`）。
+  2. 更重要的是，引入 **`Causal GRU-CTC`** 后揭示了极具临床选型价值的 **架构交叉曲线**：在 `4 mm` 高密度下 `GRU-CTC` 领先 `UBM` 达 `18.40 pp`；当间距稀疏至 `8 mm` 时，`GRU-CTC` 骤降 `+27.20 pp`（`54.07% -> 81.27%`），领先优势腰斩至 `8.83 pp`；当继续稀疏至标准临床宏电极间距 **`12 mm (18 ch)`** 时，**`UBM-Distilled v5.1.1`（`88.57%` / 校准 `85.65%`）在 5-seed 均值与 `3/5` 独立种子上正式追平并反超 `GRU-CTC`（`89.41%` / 校准 `88.08%`）**！
 
-### 4.2 `Bouchard 2013 EC2`（高密度 vSMC 音节：`256 -> 64 -> 36` 物理通道）——孤立构音物理下界
+### 4.2 `Bouchard 2013 EC2`（`256 -> 64 -> 36` 物理通道 · 5 Seeds）——诚实披露 `seed=42` CTC 插入失稳边界
 
-| 物理电极间距（步长） | 原始通道 / 因果特征维 | `From-Scratch` `test PER / WER / CV MAE / AUROC` | `UBM-Distilled v5.1` `test PER / WER / CV MAE / AUROC` | UBM `PER` 补偿增益 | `CV MAE` / `AUROC` 差值 |
+| 物理间距（通道 / 2D 双极维） | **`CTRL: GRU-CTC`** (`mean ± std`, `min–max`, `Blind CV`) | `From-Scratch Transformer` (`mean ± std`, `min–max`) | `UBM-Distilled v5.1.1 (A1)` (`mean ± std`, `min–max`, `95% CI`) | 5-Seed 诊断剖析（为何单种子极危险） |
+| :--- | :---: | :---: | :---: | :--- |
+| **`4 mm`** (`256 ch` / `765D`) | **`51.90 ± 0.68%`** (`51.2–53.0%`)<br>`Blind CV = 46.4 ms` | `77.72 ± 29.70%` (`57.5–130.3%`) | `82.09 ± 50.58%` (`56.1–172.2%`)<br>`[80.21, 84.02]` *(非 42 四种子 `56.1–67.1%`)* | **`seed=42` 单独发生 `172.2%` 插入尖峰**；余 4 seeds (`56.1/56.8/58.3/67.1%`) 显著优于 Scratch (`64.7–68.3%`) |
+| **`8 mm`** (`64 ch` / `192D`) | **`67.01 ± 4.11%`** (`63.8–72.5%`)<br>`Blind CV = 60.5 ms` | `101.61 ± 77.26%` (`66.1–239.8%`) | `107.38 ± 84.40%` (`67.3–258.3%`)<br>`[104.71, 110.16]` *(余 4 seeds `67.3–71.6%`)* | **`seed=42` 令 Scratch (`239.8%`) 与 UBM (`258.3%`) 双双爆发插入尖峰**；`GRU-CTC` 全程低方差 (`±4.11%`) |
+| **`12 mm`** (`36 ch` / `108D`) | `72.59 ± 5.77%` (`64.6–79.6%`)<br>`Blind CV = 46.3 ms` | **`70.08 ± 0.83%`** (`69.2–71.0%`) | `91.48 ± 48.32%` (`68.9–177.9%`)<br>`[88.99, 93.97]` *(余 4 seeds `68.9–70.6%`)* | 余 4 seeds (`68.9–70.6%`) 优于 `GRU-CTC (72.6%)`，但 `seed=42` 单独失稳拉高均值至 `91.5%` |
+
+* **为什么这份诚实负向记录极具发表价值？** 在 `2,000` 步短 2 音素 `CV` 音节训练下，`Causal Transformer`（无论是否 UBM 蒸馏）在 `seed=42` 上暴露出严重的 CTC 插入失稳（单种子方差达 `±50–84%`），而 `2-Layer Causal GRU-CTC` 在全部 15 次运行中方差仅 `±0.68%–5.77%`。这不仅为 `v5.1.0` 单种子评估敲响了警钟，也为后续短音节模型确立了必选的梯度/空白正则与循环前端混合架构路线。
+
+---
+
+## 五、阶段 M3：`FP32 -> INT8 Q8` 单核 CPU 量化验证与端侧部署边界
+
+### 5.1 `v5.1.1` 全部 4 套胜出模型本地单核 CPU ONNX 导出、零泄露与延迟实测
+
+我们已将 Google Colab L4 Stage M1 产出的全部 4 套 `v5.1.1` `val` 胜出检查点（`*_winning_student.pt`）拉回本地，经 [`quantize_student_onnx_int8`](./src/neuroflow/ubm_ieeg/mel_forced_align.py)（WASM 安全 `MatMul/Gemm` 动态 `QInt8`，1D 卷积保持 FP32）导出并逐一完成 `+50.0` 未来冲击零泄露与 **Apple Silicon 单核 CPU（`intra_op_num_threads = 1`）** 实时微基准测试：
+
+| `v5.1.1` 胜出套件（拓扑 & 通道） | 体积 `FP32 -> INT8 Q8` (`压缩比`) | `+50.0` 未来冲击泄露 (`FP32 / Q8`) | Apple Silicon 1-Core `FP32 P50/P95` | **Apple Silicon 1-Core `Q8 P50/P95`** | 对比云端 x86 CPU（`v5.1.0` 基线 `Q8 P50`） |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`4 mm` (`stride=1`)** | `256 ch` / `765D` | `177.78%` / `97.62%` / `121.80 ms` / `0.7609` | **`164.68%`** / `98.68%` / `331.69 ms` / **`0.8076`** | **`+13.10 pp`** | `-209.89 ms` / **`+4.67 pp`** |
-| **`8 mm` (`stride=2`)** | `64 ch` / `192D` | `224.74%` / `96.30%` / `121.43 ms` / **`0.7918`** | **`205.82%`** / `97.09%` / `332.59 ms` / `0.7364` | **`+18.92 pp`** | `-211.16 ms` / `-5.54 pp` |
-| **`12 mm` (`stride=3`)** | `36 ch` / `108D` | **`169.18%`** / `96.03%` / **`81.43 ms`** / `0.7230` | `183.60%` / `96.30%` / `332.59 ms` / **`0.7512`** | **`-14.42 pp`** *(退化)* | `-251.16 ms` / **`+2.82 pp`** |
+| **`angrick_50words`** (`A0`, `378` 2D 双极) | `52.56 -> 14.54 MB` (`3.61×`) | **`0.000000 / 0.000000`** | `0.881 / 1.112 ms` | **`0.649 / 0.734 ms`** (`< 4%` of `20 ms`) | `2.736 ms`（`v5.1.0` 全测 `ΔPER -0.08 pp, ΔWER +0.34 pp`） |
+| **`angrick_ngsls`** (`A1`, `378` 2D 双极) | `52.56 -> 14.54 MB` (`3.61×`) | **`0.000000 / 0.000000`** | `0.873 / 1.113 ms` | **`0.650 / 0.795 ms`** | `2.701 ms`（`v5.1.0` 全测 `ΔPER 0.00 pp, ΔWER 0.00 pp`） |
+| **`bouchard_EC2`** (`A1`, `765` 2D 双极) | `52.61 -> 14.59 MB` (`3.61×`) | **`0.000000 / 0.000000`** | `0.925 / 1.236 ms` | **`0.697 / 0.813 ms`** | `3.338 ms`（`v5.1.0` 全测 `ΔPER +0.13 pp, ΔWER 0.00 pp`） |
+| **`bouchard_GP31`** (`A1`, `765` 2D 双极) | `52.61 -> 14.59 MB` (`3.61×`) | **`0.000000 / 0.000000`** | `0.912 / 1.117 ms` | **`0.700 / 0.807 ms`** | `3.310 ms`（`v5.1.0` 暴露贪心 `+29.42 pp` / 词典 `ΔWER +0.22 pp`） |
 
-* **物理下界洞察**：对于缺乏词级语义上下文、高度依赖唇-舌-颌毫米级运动皮层细粒度构音位点分辨的 `57` 类孤立 `CV` 音节，UBM 蒸馏在 **`4 mm (+13.10 pp)`** 与 **`8 mm (+18.92 pp)`** 上有效抑制了从零训练的 CTC 插入失控，但下采至 **`12 mm (36 ch)`** 时物理空间混叠突破了构音皮层分辨下限，UBM 蒸馏反而倒退 **`-14.42 pp`**，且 `C->V MAE` 在三档间距均维持在 `~332 ms` vs Scratch `81.4–121.8 ms`。两条曲线共同刻画了“语义词级通信（`12 mm` 可获大额基础模型补偿）vs. 精细构音音素辨别（需 `<= 8 mm` 甚至 `4 mm` 高密度覆盖）”的清晰临床选型边界。
-
----
-
-## 五、阶段 M3：`FP32 -> INT8 Q8` 单核 CPU 等价性审计与零成本浏览器 WASM 三模态部署（`m3_q8_parity_report.json`）
-
-### 5.1 全量 4 套件单核 CPU `ONNX Runtime` 动态 `INT8 Q8` 量化审计表
-
-所有 M1 胜出因果学生均经 [`quantize_student_onnx_int8`](./src/neuroflow/ubm_ieeg/mel_forced_align.py) 执行 WASM 安全动态量化（仅对 `MatMul / Gemm` 权重执行 `QuantType.QInt8`，保留 1D 因果卷积为 FP32 以避免 x86_64/ARM64/WASM `ConvInteger` 算子缺失），并在 **单核 CPU（`intra_op_num_threads = 1`）** 上对全部锁定 `test_trials` 逐帧（`20 ms`）流式推演：
-
-| 套件（M1 `val` 胜出模型 & 测试集） | 模型体积 `FP32 -> Q8` (`压缩比`) | 1-Core CPU `P50 / P95` (`FP32 -> Q8`) | `+50.0` 未来泄露 (`FP32 / Q8`) | `50 Hz` Logit RMS 差 | `test PER` (`FP32 -> Q8`, `Δ pp`) | `test WER` (`FP32 -> Q8`, `Δ pp`) | `<= 0.50 pp` 门禁状态 |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| **`angrick_50words`** *(WASM 已部署)*<br>`A3`, `300` test (`1,092` 音素) | `50.13 ->` **`13.87 MB`** (`3.61×`) | `6.315 / 6.872 ms ->`<br>**`2.736 / 3.135 ms`** (`2.31×`) | **`0.0 / 0.0`** | `0.03376` | `70.32% -> 70.24%`<br>(**`-0.08 pp`**) | `64.33% -> 64.67%`<br>(**`+0.34 pp`**) | **PER PASS · WER PASS · ZERO LEAK** |
-| **`angrick_ngsls`**<br>`A0`, `103` test (`459` 音素) | `50.13 ->` **`13.87 MB`** (`3.61×`) | `6.216 / 6.784 ms ->`<br>**`2.701 / 3.022 ms`** (`2.30×`) | **`0.0 / 0.0`** | `0.03346` | `92.56% -> 92.56%`<br>(**`0.00 pp`**) | `100.00% -> 100.00%`<br>(**`0.00 pp`**) | **PER PASS · WER PASS · ZERO LEAK** |
-| **`bouchard_EC2`** *(WASM 已部署)*<br>`A0`, `378` test (`756` 音素) | `50.17 ->` **`13.91 MB`** (`3.61×`) | `6.862 / 7.422 ms ->`<br>**`3.338 / 3.803 ms`** (`2.06×`) | **`0.0 / 0.0`** | `0.02463` | `78.44% -> 78.57%`<br>(**`+0.13 pp`**) | `100.00% -> 100.00%`<br>(**`0.00 pp`**) | **PER PASS · WER PASS · ZERO LEAK** |
-| **`bouchard_GP31`**<br>`A0`, `904` test (`1,808` 音素) | `50.17 ->` **`13.91 MB`** (`3.61×`) | `6.995 / 7.655 ms ->`<br>**`3.310 / 3.743 ms`** (`2.11×`) | **`0.0 / 0.0`** | **`0.02314`** *(最小)* | `94.25% -> 123.67%`<br>(**`+29.42 pp` ⚠️**) | `97.57% -> 97.79%`<br>(**`+0.22 pp`**) | **WER PASS · ZERO LEAK · 贪心 PER FAIL** |
-
-* **审计总览与 `bouchard_GP31` 贪心 CTC 量化敏感性根因剖析**：
-  1. **体积、速度、因果性与词级解码全面达标**：全部 `4/4` 套件均达成 **`3.61×` 压缩（`13.87–13.91 MB`）**、**`2.1×–2.3×` 单核 CPU 加速（`2.70–3.34 ms P50`，`3.02–3.80 ms P95`）**、**`4/4` 严格零未来泄露（`0.000000`）** 以及 **`4/4` 词级 `WER` 等价性通过（最大 `|ΔWER| = 0.34 pp <= 0.50 pp`，平均 `0.14 pp`）**。
-  2. **诚实记录 `3/4` 原始 `PER` 通过 + `bouchard_GP31` 异常报警**：两套已部署至浏览器 WASM 的临床模型（`angrick_50words -0.08 pp` 与 `bouchard_EC2 +0.13 pp`）及 `angrick_ngsls (0.00 pp)` 均严格通过 `<= 0.50 pp` 原始 `PER` 等价门禁；唯独 `bouchard_GP31` 在拥有**全表最低 Logit RMS 误差（`0.02314`）**、**完全零漂移的 `C->V MAE`（`344.60 ms -> 344.60 ms`）**、基本一致的 `VAD AUROC`（`0.6943 -> 0.6949`）与通过门禁的 `WER (+0.22 pp)` 前提下，原始无语言模型贪心 CTC `PER` 跳升 **`+29.42 pp`**（`94.25% -> 123.67%`）。根本原因在于：对于仅含 `2` 个音素的短 `CV` 音节，当 `FP32` `12.5 Hz` CTC 空白类（`blank=0`）边界余量逼近零点时，极微小的 `0.023` 动态 PTQ 量化扰动即可令 `argmax` 越过空白阈值而多吐出 `1` 个冗余音素（在 2 音素分母上单试次即造成 `+50 pp` 插入误差），而前向词典解码因对数似然求和对其完全免疫（`+0.22 pp`）。该现象也为后续开放连续句语料阶段预留了针对性工程储备：对 2 音素短序列采用量化感知微调（QAT）或验证集空白偏置标定。
-
-### 5.2 零成本三模态浏览器 WASM 实时空间升级（`TYTYZhu/NeuroFlow-Voice-v5-Demo`）
-
-基于通过 `M3` 双重等价门禁的 `13.87 MB` `angrick_50words_student_q8.onnx` 与 `13.91 MB` `bouchard_EC2_student_q8.onnx`，我们同步交付了 [`scripts/export_v51_wasm_web_bundle.py`](./scripts/export_v51_wasm_web_bundle.py) 与完整前端源码 [`hf_space_wasm_demo/`](./hf_space_wasm_demo/README.md)，将 [TYTYZhu/NeuroFlow-Voice-v5-Demo](https://huggingface.co/spaces/TYTYZhu/NeuroFlow-Voice-v5-Demo) 升级为永久 **`$0.00` 服务器成本** 的三模态端侧实时神经语音平台：
-
-* **三模态实时皮层切换**：在纯浏览器 `ONNX Runtime Web (WASM SIMD)` 中无缝切换 ① **`T15` `256-ch` Utah 皮层内微电极**（`9.98% Whisper WER`）、② **CortiCom `128-ch` `4 mm` 慢性 ALS ECoG**（`v5.1 A3` Q8）与 ③ **UCSF Bouchard `256-ch` `4 mm` vSMC ECoG**（`v5.1` Q8），共享浏览器端 `v5 100h 2-Step MeanFlow + Vocos` `160` 说话人真人声学合成引擎。
-* **50 FPS 交互式 `3D-MNI` 电极热力图与 `From-Scratch vs. UBM v5.1` 实时对照**：支持左半球感觉运动皮层旋转、悬停查看电极 ID / MNI 毫米坐标 / 实时 High-Gamma 活性，并与 `20 ms` 推理游标及 `C->V` 转换标注帧级同步；内嵌可展开的 `v5.1` 迭代审计抽屉，直接读取 `onnx_web/v51_web_manifest.json` 展示全部 `M1 / M2A / M2B / M3` 实测数据。
+> [!NOTE]
+> **原生 CPU vs. 浏览器 WASM 延迟语义与 `v5.1.1` 全测试集 M3 补测说明**：
+> 1. 上述 `0.65–0.70 ms`（Apple Silicon 单核）与 `2.70–3.34 ms`（Colab x86 单核）均为**原生单核 CPU `ONNX Runtime`** 实测单步延迟；浏览器端 `ONNX Runtime Web (WASM SIMD)` 实测延迟会因浏览器沙盒开销高于原生 CPU，前端 [`hf_space_wasm_demo/`](./hf_space_wasm_demo/README.md) 已严格区分两类口径并实时上报浏览器本机 `step_ms`。
+> 2. 当前本地仓库的 `outputs/v51_ubm_sprint/m3_q8_parity_report.json` 暂保留 `v5.1.0` 全测试集量化等价表；`v5.1.1` 已在 [`v51_ablation_runner.py`](./src/neuroflow/ubm_ieeg/v51_ablation_runner.py) 中完整接入 **`val` 校准 `blank_bias` 后的 `FP32 vs. Q8` 双口径等价审计**，在 Colab 挂载 Drive 后执行 `--stage m3_q8` 约 `2.5` 分钟即可直接覆写为 `v5.1.1` 全测等价报告。
 
 ---
 
-## 六、总结：`v5.1` 实证全景清单与 `v5.1.0` 正式封版结项声明
+## 六、总结：`v5.1.1` 诚实科学全景图与封版结项声明
 
-### 6.1 `v5.1` 实证收益 vs. 诚实科学边界总表
+### 6.1 经过 5-Seed 与强基线严苛检验后的真实结论总表
 
-| 维度 | ✅ 已实证突破（Verified Wins） | ⚠️ 诚实负向 / 中性边界（Honest Guardrails） |
+| 维度 | ✅ 统计显著成立的真实突破（5-Seed + `p < 0.01`） | ⚠️ 经强基线与诊断戳破的诚实边界（Honest Guardrails） |
 | :--- | :--- | :--- |
-| **M1 时空解耦与声学对齐** | `angrick_50words` 达成严格单调 `val_PER` 四连降（`80.18% -> 78.48% -> 69.97% -> 69.48%`）；`A2` 压低 `test_PER` 至 **`66.22%`**（`-10.86 pp` vs `A0`, `-13.37 pp` vs Scratch）；`val` 胜出者 `A3` 提升 `Mode S1 MCD (4.464 dB)` 与高频锐度 **`1.5704` (`+41.6%`)**；`Bouchard EC2` `A0` 较 Scratch 直降 **`-99.47 pp PER`**。 | 无同步语音 `Mel` 的 `Bouchard EC2/GP31` 上 `A2/A3` 为 NO-OP，R2 `A1` 未在 `val` 上击败 `A0` 且 `C->V MAE` 仍受 `4:1` 元音块先验拖累（`332.6–344.6 ms`）；`angrick_ngsls` `515` 试次单次曝光无 `mel_50` 时 `A0` `test_PER (92.32%)` 略逊 Scratch（`89.68%`）。 |
-| **M2A 15 脑跨模态预训练** | **`B1`（12 脑 `3D-MNI` 共享无 UBM）** 仅需 `5.2–5.5 s` 空间核配准即实现跨模态显著正迁移：未见 ECoG `GP33` `0-Shot 80.67% PER`、`10` 试次 `C->V MAE -90.88 ms`、`25` 试次 `PER -16.67 pp`；未见 `3D-sEEG` `sub-03` `10` 试次 `PER -7.54 pp / AUROC +9.42 pp`；`sub-08` `AUROC +6.80/+8.38 pp`。 | **`B2`** 拼接 12 个独立单脑 UBM 教师产生跨语言/跨任务软靶标冲突，弱于 `B1`（`sub-03` `+6.03/+6.75 pp PER`、`GP33 CV +76.0 ms`）；`Angrick` 混合时长三任务共训在 `NGSLS` 上换得 `test_PER -1.38 pp` 但损失 `VAD AUROC -13.24 pp`。 |
-| **M2B `4/8/12 mm` 空间标度律** | `angrick_50words` 全三档正补偿：**`4 mm +14.47 pp`、`8 mm +5.19 pp`、`12 mm (18 ch) +35.59 pp`**，仅 `18` 导 UBM 学生（`83.77%`）反超 `128` 导 Scratch（`91.25%`）达 `7.48 pp`；`bouchard_EC2` 在 `4 mm (+13.10 pp)` 与 `8 mm (+18.92 pp)` 均实现正补偿。 | `angrick_50words` 词典 `text_WER` 较 Scratch 略逊 `1.33–3.66 pp`；`bouchard_EC2` 下探至 `12 mm (36 ch)` 时突破孤立 `CV` 构音空间下限，UBM 退化 `-14.42 pp`。 |
-| **M3 `INT8 Q8` 单核 / WASM** | **`4/4` 压缩 `3.61×` (`13.87–13.91 MB`)**、**`2.1×–2.3×` 提速 (`2.70–3.34 ms P50`)**、**`4/4` 零未来泄露 (`0.0`)**、**`4/4` `WER` 等价 (`<= 0.34 pp`)**、两套浏览器部署模型 `PER` 等价性全部通过（`-0.08 pp` / `+0.13 pp`）。 | `bouchard_GP31` 暴露 2 音素短序列贪心 CTC 空白阈值动态量化敏感性（`+29.42 pp` 贪心 `PER`，尽管 Logit RMS 仅 `0.02314` 且 `WER +0.22 pp` 通过）。 |
+| **M1 因果蒸馏与 `A1` 护盾** | ① `v5.1.1` **`A1`（辅音护盾 + 先验去偏 `tau=0.50`）** 彻底逆转 `v5.1.0` 的 `EC2` 崩塌，较 `A0` 净降 **`-7.25 pp PER / -5.08 pp WER` (`p=0.0001`)**；② 在少样本开放词表 **`angrick_ngsls`** 上，**`UBM A1` (`90.30 ± 1.10%`) 同时显著击败 `From-Scratch` (`-10.32 pp, p=0.0001`) 与 `GRU-CTC` (`-11.51 pp, p=0.0001`)**；③ 双因子对照证实 `angrick_50words` 上 UBM `A0` 较 `Scratch+Viterbi` 净优 **`-4.24 pp` (`p=0.0007`)**，端到端 `v5` 合成 **`Whisper WER = 70.83%`**（较 `v5.1.0` `-8.34 pp`）。 | 在单患者固定稠密 `4 mm` 网格、样本充足的闭集任务上，**2 层因果 `GRU-CTC` 零 UBM 强基线**以显著优势领先 6 层坐标 Transformer（`50words: 54.12% vs 69.62%`；`EC2: 51.59% vs 55.26%`；`GP31: 79.57% vs 87.81%`, `p=0.0001`）；`GP31` 上 UBM 未能超越 `From-Scratch`（受 `seed=42` 离群点拖累）。 |
+| **M2A 15 脑零泄露跨被试** | `12` 脑共享空间核基座（`B1/B2`）在零目标 `val` 泄露前提下，以 **`p = 0.0001–0.021`** 彻底消除 `10/25` 试次极少样本目标脑的 CTC 插入失控（`GP33 -10.77 pp`, `sub-03 -100.35 pp`, `sub-08 -207.01 pp`）；在未见 ECoG `GP33` 上，`B2` 将零样本 **`blind_cv_boundary_mae_ms`** 显著压缩 **`-42.49 ms` (`101.5 -> 59.0 ms, p=0.0001`)**。 | 坍缩诊断诚实揭示：在未做统一 `MNI152` 非刚性配准的异构原生坐标与跨语种脑库上，**`0-shot` 输出坍缩于多数类音素先验（`top1 = 79–100%`）**；`B2` 相对 `B1` 在跨语种 `Dutch sEEG (N=14)` 上无显著 `PER` 增益（`p > 0.20` NS）；`Angrick` 三任务混合共训对 `NGSLS` 无显著 `PER` 收益（`p = 0.568` NS）。 |
+| **M2B 真 500 Hz `4/8/12 mm` 空间标度律** | 在 `angrick_50words` 真 `500 Hz` 单极重提 2D 双极标度律上，UBM 全三档以 `p = 0.0001` 显著击败 `From-Scratch`（`+9.34 / +7.78 / +27.84 pp`），并在临床宏电极 **`12 mm (18 ch)`** 上成功与 **`GRU-CTC` 发生交叉反超（`88.57% / cal 85.65%` vs `GRU 89.41% / cal 88.08%`）**！ | 在 `bouchard_EC2` 2 音素短音节标度律上，6 层坐标 Transformer 在 `seed=42` 暴露严重 CTC 插入离群（`172–258%`），而 `GRU-CTC` 在全部 15 次试验中保持极低方差（`±0.68%–5.77%`），凸显了在短音节任务中融合循环归纳偏置的必要性。 |
+| **M3 `INT8 Q8` 单核部署** | 全部 `4/4` `v5.1.1` 胜出模型在本地完成 `3.61×` 压缩（`14.54–14.59 MB`）、**`0.000000` 严格零未来泄露**与 **Apple Silicon 单核 CPU `0.65–0.70 ms P50`** 实时推理验证。 | 全测试集 `v5.1.1` `val`-校准 `blank_bias` 量化等价审计待 Colab 挂载 Drive 后 2.5 分钟一键补齐；浏览器 WASM 延迟高于原生 CPU，已于前端显式分口径展示。 |
 
-### 6.2 `v5.1.0` 正式封版结项声明与未来新开源数据重启条件（Milestone Seal & Future Open-Data Triggers）
+### 6.2 `v5.1.1` 封版声明与未来 `v6+` 临床连续句重启触发条件
 
-本工程现以工程克制原则正式封版于 **`v5.1.0`（Milestone Sealed）**：
+经由 `v5.1.1 (Plan B)` 5-seed 全矩阵加固，本项目临床 `iEEG` 主线在**当前全球开源临床短词/音节语料天花板下**已达到可发表的方法学完备度与科学诚实度：我们清晰界定了“**稠密单患者闭集优先因果 `GRU-CTC`**”与“**极稀疏 `12 mm` 临床宏电极 / 少样本开放词表 / 跨被试变拓扑优先 `PerceiverCoordReadIn + UBM` 因果蒸馏**”的精确分工边界，并正式定格于 **`v5.1.1`（Methodologically Hardened Milestone Sealed）**。未来若学界公开释放 **`>= 3–5 h`** 临床连续自然句 `ECoG / sEEG` 语料及统一 `MNI152` 立体定向配准坐标，即可基于本报告沉淀的三项实证蓝图（**循环-坐标混合前端 + 统一多脑 UBM 教师 + `val`-校准 QAT 量化**）直接启动 `v6+` 临床连续句主线。
 
-* **封版决策与全球开源临床数据天花板**：目前皮层内微电极开放连续句轨道（`T15` 45-Session）已收敛于 `6.03% Text WER / 9.98% Whisper WER` 与 `33.62 ms` `Mode S1-Dense`；临床跨患者颅内脑电轨道（`v5 × Universal Brain` + `v5.1`，15 脑 `ECoG / 3D-sEEG`）亦已完整闭环离线脑基座因果蒸馏、15 脑 `3D-MNI` `5.4 s` 跨被试配准、`12 mm (18-ch)` `+35.59 pp` 空间标度律补偿与 `$0.00` `13.9 MB` `INT8 Q8` 三模态浏览器 WASM 实时空间。受限于全球公开可获取的临床 `ECoG / sEEG` 语音生成语料目前仅包含 **短时孤立单字或音节会话（单被试约 `15–60 min`）**、**零多小时级公开英文连续自然句临床 `ECoG` 数据**，我们决定不在此数据天花板下强推 `v5.2` 边际微补丁，亦绝不采用人工拼接孤立词的合成伪连续句刷榜，而是将 `NeuroFlow-Voice` 正式封版定格于 **`v5.1.0`**。
-* **未来 `v6+` 临床连续句迭代客观重启条件**：当学界公开释放多小时级临床连续句 `iEEG` 语料（单患者或跨患者累计 **`>= 3–5 h`** 配对神经信号与同步音频/文本转录）时，方可重启 `v6+` 临床连续句主线。届时，`v5.1` 审计沉淀的三项高杠杆技术结论将作为直接启用的架构设计蓝图：
-
-1. **去元音时长先验的纯辅音边界蒸馏 + CTC 空白偏置 `QAT`**：针对无同步音频 `CV` 音节场景，对 `Universal Brain` 教师 logits 施加块内类先验去偏（Logit-Adjusted KD）并在辅音转换段完全关闭教师 `KL`，配合 `100` 步轻量化 `INT8` 空白阈值校准，用于收敛 `C->V MAE < 90 ms` 及 2 音素短序列贪心 `PER` 量化敏感边界。
-2. **单一统一多脑联合 `Universal Brain` 教师（替代独立单脑教师拼接）**：在多患者跨模态联合训练时，先在全体 Held-In 大脑上联合微调单一共享 `UBM-Base-LoRA` 跨脑教师（统一音素头与潜在空间坐标系），再蒸馏至共享因果学生，以彻底消除独立单脑教师间的跨语种/跨任务软靶标冲突。
-3. **全语料原始 `.wav` `Mel` 强制对齐覆盖与时长归一化多任务共训**：在新多小时临床连续句语料上全量提取同步 `mel_50` 以激活 `A2/A3` 声学强制对齐与频谱通量监督红利，并通过统一截窗时长与任务条件嵌入保障跨任务 `VAD AUROC` 稳定性。
-
-### 6.3 一键本地冒烟与云端全量复现命令
+### 6.3 一键验证与复现命令
 
 ```bash
-# 0. 从 Hugging Face Hub 一键拉取开源 v5.1 胜出检查点、FP32/Q8 ONNX、四阶段审计 JSON 与浏览器 WASM onnx_web/ 资产包
+# 1. 本地零数据全套门禁（含 test_f14 全部 7 项 v5.1.1 方法学不变量单元测试）
 cd Project_NeuroFlow_Voice
-./.venv/bin/python scripts/download_v5_ubm_ieeg_weights.py --version v51 --suite all --include-reports --include-onnx-web
-
-# 1. 本地 CPU 全流程 4 阶段冒烟验证（< 30 秒，零外网数据依赖）
-./.venv/bin/python scripts/run_v51_sprint.py --stage all --smoke --no-resume
-
-# 2. 本地零数据单元测试（44/44）、静态类型（mypy --strict）与隐私门禁
 ./.venv/bin/ruff check src tests scripts
 ./.venv/bin/mypy --config-file pyproject.toml src tests scripts
-./.venv/bin/pytest -v tests/test_f12_ubm_ieeg_bridge.py tests/test_f13_v51_scaling_and_ablation.py
+./.venv/bin/pytest -v tests/test_f12_ubm_ieeg_bridge.py tests/test_f13_v51_scaling_and_ablation.py tests/test_f14_v511_hardening_and_stats.py
 ./.venv/bin/python scripts/verify_project.py
 
-# 3. 打包三模态 WASM 浏览器资产包（onnx_web/）
-./.venv/bin/python scripts/export_v51_wasm_web_bundle.py
+# 2. 本地 2-Seed 全流程冒烟验证（< 30 秒，零外网数据依赖）
+./.venv/bin/python scripts/run_v51_sprint.py --stage all --smoke --no-resume
 
-# 4. Google Colab NVIDIA L4 GPU 全量一键复现（M1 -> M2A -> M2B -> M3 + Drive 归档）
-# python3 -u scripts/colab_run_v51_sprint.py --stage all
+# 3. Google Colab L4 / A100 全量 5-Seed 一键复现（或单独补跑 2.5 分钟 M3 Q8 等价审计）
+# python3 -u scripts/colab_run_v51_sprint.py --stage all --seeds 42 2026 7 1337 99 --drive-run-name neuroflow_v511_ubm_sprint
+# python3 -u scripts/colab_run_v51_sprint.py --stage m3_q8 --seeds 42 2026 7 1337 99 --drive-run-name neuroflow_v511_ubm_sprint
 ```
